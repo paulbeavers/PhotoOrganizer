@@ -64,7 +64,7 @@ final class DataFolderModel {
     }
 
     var collectionsFolder: URL { url.appendingPathComponent("Collections", isDirectory: true) }
-    /// Where imports go: `images/YYYY/yyyy-MM-dd/Imported/` (see `ImportLayout`, `CullFolders`).
+    /// Where imports go: `images/YYYY/Mon/yyyy-MM-dd/Imported/` (see `ImportLayout`, `CullFolders`).
     var imagesURL: URL { url.appendingPathComponent(ImportLayout.rootFolderName, isDirectory: true) }
     var keywordsFile: URL { url.appendingPathComponent("Keywords.txt") }
     var settingsFile: URL { settingsStore.fileURL }

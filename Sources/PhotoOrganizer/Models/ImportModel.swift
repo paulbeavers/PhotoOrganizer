@@ -26,7 +26,7 @@ final class CancelFlag: @unchecked Sendable {
 
 /// The import window and the import running behind it.
 ///
-/// Photos are copied into `<data folder>/images/YYYY/yyyy-MM-dd/Imported/` (see `ImportLayout`), verified,
+/// Photos are copied into `<data folder>/images/YYYY/Mon/yyyy-MM-dd/Imported/` (see `ImportLayout`), verified,
 /// optionally backed up and tagged. The window closes as soon as an import starts; the grid shows
 /// "Last Import" filling up, so culling can begin while files are still copying.
 @MainActor
@@ -97,7 +97,7 @@ final class ImportModel {
         panel.canChooseFiles = false
         panel.canCreateDirectories = true
         panel.prompt = "Use for Backups"
-        panel.message = "Choose where to keep a second copy of every import (for example a backup drive or NAS). The same year and day folders are created there."
+        panel.message = "Choose where to keep a second copy of every import (for example a backup drive or NAS). The same year, month and day folders are created there."
         guard panel.runModal() == .OK, let url = panel.url else { return }
         FolderAccess.rememberGrant(for: url)
         dataFolder.updateSettings {

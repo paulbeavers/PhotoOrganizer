@@ -64,7 +64,7 @@ app. Both should finish with no errors or warnings.
 - **Never put spaces in file or folder names the app creates.** `RenamePlan.sanitize` and
   `ImportLayout.noSpaces` turn whitespace into "_" (renames, imports, new folders, collection files).
 - **Import** (`PhotoOrganizerCore/Import.swift`, `Models/ImportModel.swift`, `Views/ImportView.swift`):
-  destination is always `<data folder>/images/YYYY/yyyy-MM-dd/Imported/` by capture date (`ImportLayout`).
+  destination is always `<data folder>/images/YYYY/Mon/yyyy-MM-dd/Imported/` by capture date (`ImportLayout`).
 - **Cull folders** (`PhotoOrganizerCore/CullFolders.swift`): picking / rejecting / unflagging a photo
   in a day's `Imported/`, `Picked/` or `Rejected/` *moves* it (pair together, via `FileOperations.move`,
   so sidecars and editor files travel) to the folder for its new state. Not symlinks: NX Studio

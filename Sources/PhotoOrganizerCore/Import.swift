@@ -38,7 +38,7 @@ public struct ImportSettings: Codable, Equatable, Sendable {
     public var keywords = ""
     /// Re-read every copy from disk and compare its SHA-256 with the source.
     public var verifyCopies = true
-    /// Also copy everything to `backupFolder` (same year/day layout).
+    /// Also copy everything to `backupFolder` (same year/month/day layout).
     public var backupEnabled = false
     /// Portable path (see `PortablePath`).
     public var backupFolder: String?
@@ -76,22 +76,26 @@ public struct ImportSettings: Codable, Equatable, Sendable {
 
 // MARK: - Layout
 
-/// Where imported photos go: `<data folder>/images/YYYY/yyyy-MM-dd/Imported/<name>` (see `CullFolders`).
+/// Where imported photos go: `<data folder>/images/YYYY/Mon/yyyy-MM-dd/Imported/<name>` (see `CullFolders`).
 public enum ImportLayout {
     public static let rootFolderName = "images"
 
-    /// "2026/2026-11-19" (zero-padded month and day) for the capture date, in local time like the
-    /// camera's own clock.
+    /// Month folder names, January first: always English, whatever the Mac's language, so a synced
+    /// data folder has the same folders on every Mac.
+    public static let monthNames = ["Jan", "Feb", "Mar", "Apr", "May", "Jun",
+                                    "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+
+    /// "2026/Nov/2026-11-19" for the capture date, in local time like the camera's own clock.
     public static func relativeFolder(for date: Date) -> String {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.dateFormat = "yyyy"
-        let year = formatter.string(from: date)
         formatter.dateFormat = "yyyy-MM-dd"
-        return "\(year)/\(formatter.string(from: date))"
+        let day = formatter.string(from: date)
+        let month = monthNames[Calendar.current.component(.month, from: date) - 1]
+        return "\(day.prefix(4))/\(month)/\(day)"
     }
 
-    /// "2026/2026-11-19/Imported": where an import puts the photos of that day.
+    /// "2026/Nov/2026-11-19/Imported": where an import puts the photos of that day.
     public static func destinationFolder(for date: Date) -> String {
         relativeFolder(for: date) + "/" + CullFolders.imported
     }

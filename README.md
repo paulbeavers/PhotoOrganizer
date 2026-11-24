@@ -13,8 +13,8 @@ database or catalog.
   drives, and your home folder as a Finder-style tree: click a folder to import from it (with its
   subfolders, unless you turn that off). The window opens by itself when a card is inserted. Photos are listed by capture day, and ones imported before are greyed out and
   unchecked, even if they were imported on another Mac that shares the data folder.
-- **Organized automatically** into the data folder: `images/YYYY/yyyy-MM-dd/Imported/`, by capture
-  date (for example `images/2026/2026-11-19/Imported/`). File names never contain spaces.
+- **Organized automatically** into the data folder: `images/YYYY/Mon/yyyy-MM-dd/Imported/`, by capture
+  date (for example `images/2026/Nov/2026-11-19/Imported/`). File names never contain spaces.
 - **Picked and Rejected folders:** picking a photo moves it (with its sidecar and editor edits)
   from the day's `Imported/` folder to `Picked/`, rejecting moves it to `Rejected/`, unflagging
   moves it back. Point NX Studio, Photoshop or any other editor at `Picked/` and you only see the
@@ -150,7 +150,7 @@ Dropbox, a NAS) and every Mac gets the same sidebar, editors, preferences, colle
 keywords.
 
 ```
-images/YYYY/yyyy-MM-dd/   one folder per capture day:
+images/YYYY/Mon/yyyy-MM-dd/   one folder per capture day, in a month folder (Jan … Dec):
   Imported/               photos not culled yet, with their sidecars and edit files
   Picked/                 the picks (moved here), plus exports made here
   Rejected/               the rejects

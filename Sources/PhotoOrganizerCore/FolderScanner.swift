@@ -91,7 +91,14 @@ public enum FolderScanner {
             let values = try? url.resourceValues(forKeys: [.isDirectoryKey, .isPackageKey])
             return values?.isDirectory == true && values?.isPackage != true
         }
-        .sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
+        .sorted { a, b in
+            // Month folders (images/2026/Jan, Feb…) in calendar order, not alphabetical.
+            let months = ImportLayout.monthNames
+            if let ma = months.firstIndex(of: a.lastPathComponent), let mb = months.firstIndex(of: b.lastPathComponent) {
+                return ma < mb
+            }
+            return a.lastPathComponent.localizedStandardCompare(b.lastPathComponent) == .orderedAscending
+        }
     }
 
     public static func isPhoto(url: URL, type: UTType?) -> Bool {

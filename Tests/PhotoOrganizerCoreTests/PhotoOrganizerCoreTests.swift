@@ -624,10 +624,10 @@ private func legacySidecar(rating: Int, keyword: String = "legacy") -> String {
                        try candidate(jpg2, date(2026, 11, 19, 14, 2, 7))])
     }
 
-    @Test func layoutIsYearThenZeroPaddedDay() {
-        #expect(ImportLayout.relativeFolder(for: date(2026, 1, 5)) == "2026/2026-01-05")
-        #expect(ImportLayout.relativeFolder(for: date(2026, 11, 19)) == "2026/2026-11-19")
-        #expect(ImportLayout.relativeFolder(for: date(2027, 3, 9, 23, 59)) == "2027/2027-03-09")
+    @Test func layoutIsYearMonthThenZeroPaddedDay() {
+        #expect(ImportLayout.relativeFolder(for: date(2026, 1, 5)) == "2026/Jan/2026-01-05")
+        #expect(ImportLayout.relativeFolder(for: date(2026, 11, 19)) == "2026/Nov/2026-11-19")
+        #expect(ImportLayout.relativeFolder(for: date(2027, 3, 9, 23, 59)) == "2027/Mar/2027-03-09")
         #expect(ImportLayout.rootFolderName == "images")
     }
 
@@ -641,7 +641,7 @@ private func legacySidecar(rating: Int, keyword: String = "legacy") -> String {
         var settings = ImportSettings()
         let all = ImportPlan(candidates: card.candidates, settings: settings)
         #expect(all.groups.map(\.baseName) == ["DSC_0001", "DSC_0002"])
-        #expect(all.groups.map(\.folder) == ["2026/2026-01-05/Imported", "2026/2026-11-19/Imported"])
+        #expect(all.groups.map(\.folder) == ["2026/Jan/2026-01-05/Imported", "2026/Nov/2026-11-19/Imported"])
         #expect(all.groups[0].members.count == 2)
 
         settings.fileTypes = .rawOnly
@@ -674,15 +674,15 @@ private func legacySidecar(rating: Int, keyword: String = "legacy") -> String {
         let result = Importer.run(plan, options: .init(imagesRoot: images, backupRoot: backup, settings: settings))
         #expect(result.failures.isEmpty)
         #expect(result.imported.map { $0.path.replacingOccurrences(of: images.path + "/", with: "") }
-                == ["2026/2026-01-05/Imported/DSC_0001.NEF", "2026/2026-01-05/Imported/DSC_0001.JPG", "2026/2026-11-19/Imported/DSC_0002.JPG"])
+                == ["2026/Jan/2026-01-05/Imported/DSC_0001.NEF", "2026/Jan/2026-01-05/Imported/DSC_0001.JPG", "2026/Nov/2026-11-19/Imported/DSC_0002.JPG"])
 
-        let day = images.appendingPathComponent("2026/2026-01-05/Imported")
+        let day = images.appendingPathComponent("2026/Jan/2026-01-05/Imported")
         for name in ["Picked", "Rejected"] {
-            #expect(FileManager.default.fileExists(atPath: images.appendingPathComponent("2026/2026-01-05/\(name)").path), "\(name) made at import")
+            #expect(FileManager.default.fileExists(atPath: images.appendingPathComponent("2026/Jan/2026-01-05/\(name)").path), "\(name) made at import")
         }
         for name in ["DSC_0001.NEF", "DSC_0001.JPG", "DSC_0001.xmp", "DSC_0001.JPG.xmp", "NKSC_PARAM/DSC_0001.NEF.nksc"] {
             #expect(FileManager.default.fileExists(atPath: day.appendingPathComponent(name).path), "\(name) imported")
-            #expect(FileManager.default.fileExists(atPath: backup.appendingPathComponent("2026/2026-01-05/Imported/\(name)").path), "\(name) backed up")
+            #expect(FileManager.default.fileExists(atPath: backup.appendingPathComponent("2026/Jan/2026-01-05/Imported/\(name)").path), "\(name) backed up")
         }
         #expect(try Data(contentsOf: day.appendingPathComponent("DSC_0001.NEF")) == Data(contentsOf: card.candidates[0].url))
 
@@ -690,10 +690,10 @@ private func legacySidecar(rating: Int, keyword: String = "legacy") -> String {
         #expect(rawTags.rating == 4, "existing tags travel with the photo")
         #expect(rawTags[.creator] == "Paul" && rawTags[.copyright] == "© 2026 Paul")
         #expect(rawTags.keywords == ["Lake", "Places|Texas"])
-        #expect(TagStore().tags(for: backup.appendingPathComponent("2026/2026-11-19/Imported/DSC_0002.JPG")).keywords == ["Lake", "Places|Texas"])
+        #expect(TagStore().tags(for: backup.appendingPathComponent("2026/Nov/2026-11-19/Imported/DSC_0002.JPG")).keywords == ["Lake", "Places|Texas"])
 
         #expect(result.history.count == 3)
-        #expect(result.history[card.candidates[2].historyKey] == PortablePath.string(images.appendingPathComponent("2026/2026-11-19/Imported/DSC_0002.JPG")))
+        #expect(result.history[card.candidates[2].historyKey] == PortablePath.string(images.appendingPathComponent("2026/Nov/2026-11-19/Imported/DSC_0002.JPG")))
     }
 
     @Test func secondImportOfSameNamesDoesNotOverwrite() throws {
@@ -1008,7 +1008,18 @@ private final class Counter: @unchecked Sendable {
 
     @Test func importsLandInImported() {
         let date = Calendar.current.date(from: DateComponents(year: 2026, month: 11, day: 19, hour: 10))!
-        #expect(ImportLayout.destinationFolder(for: date) == "2026/2026-11-19/Imported")
+        #expect(ImportLayout.destinationFolder(for: date) == "2026/Nov/2026-11-19/Imported")
+        let may = Calendar.current.date(from: DateComponents(year: 2026, month: 5, day: 1, hour: 10))!
+        #expect(ImportLayout.relativeFolder(for: may) == "2026/May/2026-05-01")
+    }
+
+    @Test func monthFoldersSortByCalendar() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        for name in ["Nov", "Apr", "Jan", "Dec", "Aug"] {
+            try FileManager.default.createDirectory(at: root.appendingPathComponent(name), withIntermediateDirectories: true)
+        }
+        #expect(FolderScanner.subfolders(of: root).map(\.lastPathComponent) == ["Jan", "Apr", "Aug", "Nov", "Dec"])
     }
 }
 
