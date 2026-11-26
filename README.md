@@ -13,8 +13,8 @@ database or catalog.
   drives, and your home folder as a Finder-style tree: click a folder to import from it (with its
   subfolders, unless you turn that off). The window opens by itself when a card is inserted. Photos are listed by capture day, and ones imported before are greyed out and
   unchecked, even if they were imported on another Mac that shares the data folder.
-- **Organized automatically** into the data folder: `images/YYYY/Mon/yyyy-MM-dd/Imported/`, by capture
-  date (for example `images/2026/Nov/2026-11-19/Imported/`). File names never contain spaces.
+- **Organized automatically** into the data folder: `YYYY/Mon/yyyy-MM-dd/Imported/`, by capture
+  date (for example `2026/Nov/2026-11-19/Imported/`). File names never contain spaces.
 - **Picked and Rejected folders:** picking a photo moves it (with its sidecar and editor edits)
   from the day's `Imported/` folder to `Picked/`, rejecting moves it to `Rejected/`, unflagging
   moves it back. Point NX Studio, Photoshop or any other editor at `Picked/` and you only see the
@@ -147,19 +147,25 @@ All app configuration and everything you create is saved in the data folder,
 `~/Pictures/Photo Organizer` by default. It is an ordinary folder of files, not a database or
 catalog. It can be changed in Settings → Data Folder. Put it in a synced folder (iCloud Drive,
 Dropbox, a NAS) and every Mac gets the same sidebar, editors, preferences, collections and
-keywords.
+keywords. Settings and records are in their own `Metadata` folder, next to one folder per year,
+so you can sync `Metadata` to every Mac but only some years (for example, recent years on a
+laptop).
 
 ```
-images/YYYY/Mon/yyyy-MM-dd/   one folder per capture day, in a month folder (Jan … Dec):
-  Imported/               photos not culled yet, with their sidecars and edit files
-  Picked/                 the picks (moved here), plus exports made here
-  Rejected/               the rejects
-Settings.json             sidebar folders, external editors, appearance, import options, preferences
-Collections/<Name>.json   one file per collection (manual or smart, with its rules)
-Imports/<date>.json       one file per import: when, from where, which photos
-Keywords.txt              keyword list in the tab-indented Lightroom/Bridge import/export format
-ImportHistory.json        which shots were imported, so cards aren't imported twice
+Metadata/
+  Settings.json             sidebar folders, external editors, appearance, import options, preferences
+  Collections/<Name>.json   one file per collection (manual or smart, with its rules)
+  Imports/<date>.json       one file per import: when, from where, which photos and shots (so
+                            cards aren't imported twice; imports on two Macs never collide)
+  Keywords.txt              keyword list in the tab-indented Lightroom/Bridge import/export format
+YYYY/Mon/yyyy-MM-dd/        one folder per capture day, in a year and month folder (Jan … Dec):
+  Imported/                 photos not culled yet, with their sidecars and edit files
+  Picked/                   the picks (moved here), plus exports made here
+  Rejected/                 the rejects
 ```
+
+Data folders from earlier versions, with these files at the top, are rearranged into `Metadata`
+automatically.
 
 Paths under your home folder are stored as `~/…`, so they work on another Mac with a different
 user name. Editors also record the app's bundle ID, so they are found even if the app is installed

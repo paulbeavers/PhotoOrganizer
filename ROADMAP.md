@@ -6,7 +6,7 @@ yet. ✅ marks what the app already does.
 
 ## 1. Getting photos in (import from a card) ✅ built 2026-11-19
 
-Import from cards, cameras and folders into `<data folder>/images/YYYY/yyyy-MM-dd/` (no spaces in
+Import from cards, cameras and folders into `<data folder>/YYYY/Mon/yyyy-MM-dd/` (no spaces in
 names), with everything below. Not yet tested on a real card in the sandboxed build.
 
 - **Import from card / camera:** detect a mounted card (`DCIM`), show its thumbnails, copy into

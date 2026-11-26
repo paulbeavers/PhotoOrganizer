@@ -63,17 +63,21 @@ final class DataFolderModel {
         try? fm.moveItem(at: legacy, to: defaultURL)
     }
 
-    var collectionsFolder: URL { url.appendingPathComponent("Collections", isDirectory: true) }
-    /// Where imports go: `images/YYYY/Mon/yyyy-MM-dd/Imported/` (see `ImportLayout`, `CullFolders`).
-    var imagesURL: URL { url.appendingPathComponent(ImportLayout.rootFolderName, isDirectory: true) }
-    var keywordsFile: URL { url.appendingPathComponent("Keywords.txt") }
+    /// Settings, collections, keywords and import records (see `DataFolderLayout`).
+    var metadataURL: URL { DataFolderLayout.metadata(in: url) }
+    var collectionsFolder: URL { metadataURL.appendingPathComponent("Collections", isDirectory: true) }
+    /// Where imports go: `YYYY/Mon/yyyy-MM-dd/Imported/` right in the data folder, next to its
+    /// `Metadata` folder (see `ImportLayout`, `CullFolders`).
+    var imagesURL: URL { url }
+    var keywordsFile: URL { metadataURL.appendingPathComponent("Keywords.txt") }
     var settingsFile: URL { settingsStore.fileURL }
     private var store: CollectionStore { CollectionStore(folder: collectionsFolder) }
-    private var settingsStore: SharedSettingsStore { SharedSettingsStore(folder: url) }
+    private var settingsStore: SharedSettingsStore { SharedSettingsStore(folder: metadataURL) }
 
     /// Re-reads everything from disk. Called at launch, when the data folder changes, and whenever
     /// the app becomes active (to pick up changes synced from another Mac).
     func reload() {
+        DataFolderLayout.moveMetadataIntoPlace(in: url)   // data folders from before Metadata/
         loadSettings()
         let loadedCollections = store.loadAll()
         if loadedCollections != collections { collections = loadedCollections }
@@ -89,13 +93,16 @@ final class DataFolderModel {
 
     private func loadImportSessions() {
         let log = importLog
+        let history = ImportHistory(dataFolder: url)
         // Imports made before the log existed: rebuild them once from ImportHistory.json.
         if !FileManager.default.fileExists(atPath: log.folder.path) {
-            let history = ImportHistory(dataFolder: url).load()
-            if !history.isEmpty {
-                for session in ImportLog.reconstruct(history: history) { try? log.save(session) }
+            let legacy = history.loadLegacy()
+            if !legacy.isEmpty {
+                for session in ImportLog.reconstruct(history: legacy) { try? log.save(session) }
             }
         }
+        // Then hand the old shared history to the import files (once; see `ImportHistory`).
+        history.moveIntoImportLog()
         let loaded = log.loadAll()
         if loaded != importSessions { importSessions = loaded }
     }
@@ -243,7 +250,7 @@ final class DataFolderModel {
             try DataFolderMove.validate(from: url, to: chosen)
             alert.messageText = "Move your data folder here?"
             alert.informativeText = """
-                Move Everything Here moves your photos (the images folder), collections, imports, \
+                Move Everything Here moves your photos (the year folders), collections, imports, \
                 keywords and settings from \(PortablePath.string(url)) to \(PortablePath.string(chosen)), \
                 and updates the paths stored in them. On the same disk this takes a moment; on \
                 another disk every file is copied and checked, and the originals are removed only \
@@ -432,7 +439,7 @@ final class DataFolderModel {
 
     private func saveKeywords() {
         do {
-            try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+            try FileManager.default.createDirectory(at: metadataURL, withIntermediateDirectories: true)
             try keywords.text.write(to: keywordsFile, atomically: true, encoding: .utf8)
         } catch {
             errorMessage = "Couldn't save the keyword list: \(error.localizedDescription)"

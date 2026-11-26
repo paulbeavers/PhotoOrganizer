@@ -3,7 +3,7 @@ import Foundation
 /// The cull layout of an import day:
 ///
 /// ```
-/// images/2026/2026-11-19/
+/// 2026/Nov/2026-11-19/
 ///   Imported/   photos not culled yet (where an import puts them)
 ///   Picked/     the picks, with their sidecars and editor files, plus exports made there
 ///   Rejected/   the rejects

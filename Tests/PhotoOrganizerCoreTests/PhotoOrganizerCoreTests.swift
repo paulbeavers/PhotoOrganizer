@@ -628,7 +628,36 @@ private func legacySidecar(rating: Int, keyword: String = "legacy") -> String {
         #expect(ImportLayout.relativeFolder(for: date(2026, 1, 5)) == "2026/Jan/2026-01-05")
         #expect(ImportLayout.relativeFolder(for: date(2026, 11, 19)) == "2026/Nov/2026-11-19")
         #expect(ImportLayout.relativeFolder(for: date(2027, 3, 9, 23, 59)) == "2027/Mar/2027-03-09")
-        #expect(ImportLayout.rootFolderName == "images")
+        #expect(ImportLayout.isYearFolder("2026") && !ImportLayout.isYearFolder("Collections") && !ImportLayout.isYearFolder("20261"))
+    }
+
+    @Test func dataFolderListsYearsNotItsMetadata() throws {
+        let data = try makeTempFolder()
+        try SharedSettingsStore(folder: DataFolderLayout.metadata(in: data)).save(SharedSettings())
+        for name in ["2025", "2026"] {
+            try FileManager.default.createDirectory(at: data.appendingPathComponent(name), withIntermediateDirectories: true)
+        }
+        #expect(FolderScanner.subfolders(of: data).map(\.lastPathComponent) == ["2025", "2026"])
+        #expect(ImportLayout.yearFolders(in: data).count == 2)
+        #expect(DataFolderMove.isDataFolder(data))
+        // A folder that just happens to be called Metadata is listed.
+        let other = try makeTempFolder()
+        try FileManager.default.createDirectory(at: other.appendingPathComponent("Metadata"), withIntermediateDirectories: true)
+        #expect(FolderScanner.subfolders(of: other).map(\.lastPathComponent) == ["Metadata"])
+    }
+
+    @Test func olderDataFoldersGetAMetadataFolder() throws {
+        let data = try makeTempFolder()
+        try SharedSettingsStore(folder: data).save(SharedSettings())                     // old layout
+        try "Birds\n".write(to: data.appendingPathComponent("Keywords.txt"), atomically: true, encoding: .utf8)
+        try CollectionStore(folder: data.appendingPathComponent("Collections")).save(PhotoCollection(name: "Best", kind: .manual))
+        try FileManager.default.createDirectory(at: data.appendingPathComponent("2026"), withIntermediateDirectories: true)
+        #expect(Set(DataFolderLayout.moveMetadataIntoPlace(in: data)) == ["Settings.json", "Keywords.txt", "Collections"])
+        let metadata = DataFolderLayout.metadata(in: data)
+        #expect(SharedSettingsStore(folder: metadata).exists)
+        #expect(CollectionStore(folder: metadata.appendingPathComponent("Collections")).loadAll().count == 1)
+        #expect(FileManager.default.fileExists(atPath: data.appendingPathComponent("2026").path), "photos stay put")
+        #expect(DataFolderLayout.moveMetadataIntoPlace(in: data).isEmpty, "only once")
     }
 
     @Test func namesNeverContainSpaces() {
@@ -733,11 +762,51 @@ private func legacySidecar(rating: Int, keyword: String = "legacy") -> String {
         let found = ImportScanner.candidates(in: card.root)
         #expect(Set(found.map(\.name)) == ["DSC_0001.NEF", "DSC_0001.JPG", "DSC_0002.JPG"])
 
+        // Each import records its own shots; imports from two Macs both count.
         let data = try makeTempFolder()
+        let log = ImportLog(dataFolder: data)
+        try log.save(ImportSession(source: "laptop", files: ["~/x"], shots: ["a"]))
+        try log.save(ImportSession(source: "desktop", files: ["~/y"], shots: ["b"]))
+        #expect(ImportHistory(dataFolder: data).importedShots() == ["a", "b"])
+        #expect(!FileManager.default.fileExists(atPath: ImportHistory(dataFolder: data).legacyFileURL.path),
+                "no shared file is written")
+    }
+
+    @Test func importFilesWithoutShotsStillLoad() throws {
+        let data = try makeTempFolder()
+        let log = ImportLog(dataFolder: data)
+        try FileManager.default.createDirectory(at: log.folder, withIntermediateDirectories: true)
+        let json = #"{"id":"8B67B5A9-B047-4DB0-9ABE-5E4CA456117B","started":"2026-11-19T10:00:00Z","source":"card","files":["~/a.jpg"]}"#
+        try json.write(to: log.folder.appendingPathComponent("old.json"), atomically: true, encoding: .utf8)
+        #expect(log.loadAll().first?.shots == [])
+    }
+
+    @Test func oldSharedHistoryMovesIntoImportFiles() throws {
+        let data = try makeTempFolder()
+        let log = ImportLog(dataFolder: data)
+        let day = "~/Photos/2026/Nov/2026-11-19"
+        let first = ImportSession(started: Date(timeIntervalSince1970: 1000), source: "card",
+                                  files: ["\(day)/Picked/DSC_0001.NEF", "\(day)/Imported/DSC_0002.NEF"])
+        let second = ImportSession(started: Date(timeIntervalSince1970: 2000), source: "card",
+                                   files: ["~/Photos/2026/Nov/2026-11-20/Imported/DSC_0100.NEF"])
+        try log.save(first)
+        try log.save(second)
         let history = ImportHistory(dataFolder: data)
-        try history.record(["a": "~/x"])
-        try history.record(["b": "~/y"])
-        #expect(history.load() == ["a": "~/x", "b": "~/y"])
+        try history.writeLegacy([
+            "one": "\(day)/Imported/DSC_0001.NEF",            // picked since: found in Picked
+            "two": "\(day)/Imported/DSC_0002.NEF",
+            "gone": "\(day)/Imported/DSC_0003.NEF",           // deleted: goes to that day's import
+            "hundred": "~/Photos/2026/Nov/2026-11-20/Imported/DSC_0100.NEF",
+            "elsewhere": "~/Other/DSC_0500.NEF",              // no import matches: stays
+        ])
+        #expect(history.moveIntoImportLog() == 1)
+        let sessions = Dictionary(uniqueKeysWithValues: log.loadAll().map { ($0.id, $0) })
+        #expect(sessions[first.id]?.shots == ["gone", "one", "two"])
+        #expect(sessions[second.id]?.shots == ["hundred"])
+        #expect(history.loadLegacy() == ["elsewhere": "~/Other/DSC_0500.NEF"])
+        #expect(history.importedShots() == ["one", "two", "gone", "hundred", "elsewhere"])
+        try history.writeLegacy([:])
+        #expect(!FileManager.default.fileExists(atPath: history.legacyFileURL.path))
     }
 
     @Test func scannerAcceptsFoldersAndIndividualPhotos() throws {
@@ -1028,37 +1097,37 @@ private final class Counter: @unchecked Sendable {
     /// collection, an import record, the import history and settings, all pointing inside it.
     private func makeDataFolder() throws -> (folder: URL, photo: URL) {
         let folder = try makeTempFolder().appendingPathComponent("Photo_Data")
-        let day = folder.appendingPathComponent("images/2026/2026-11-19")
+        let day = folder.appendingPathComponent("2026/Nov/2026-11-19")
         try FileManager.default.createDirectory(at: day.appendingPathComponent("Picked"), withIntermediateDirectories: true)
         try FileManager.default.createDirectory(at: day.appendingPathComponent("Rejected"), withIntermediateDirectories: true)
         let photo = day.appendingPathComponent("Picked/DSC_0001.JPG")
         try writeJPEG(to: photo)
         try TagStore().update(photo) { $0.rating = 5 }
         let path = PortablePath.string(photo)
-        try CollectionStore(folder: folder.appendingPathComponent("Collections"))
+        try CollectionStore(folder: DataFolderLayout.metadata(in: folder).appendingPathComponent("Collections"))
             .save(PhotoCollection(name: "Best", kind: .manual, items: [path]))
         try ImportLog(dataFolder: folder).save(ImportSession(source: "card", files: [path]))
-        try ImportHistory(dataFolder: folder).record(["k": path])
+        try ImportHistory(dataFolder: folder).writeLegacy(["k": path])
         var settings = SharedSettings()
-        settings.sidebarFolders = [PortablePath.string(folder.appendingPathComponent("images")), "~/Elsewhere"]
-        try SharedSettingsStore(folder: folder).save(settings)
-        try "Birds\n".write(to: folder.appendingPathComponent("Keywords.txt"), atomically: true, encoding: .utf8)
+        settings.sidebarFolders = [PortablePath.string(folder), "~/Elsewhere"]
+        try SharedSettingsStore(folder: DataFolderLayout.metadata(in: folder)).save(settings)
+        try "Birds\n".write(to: DataFolderLayout.metadata(in: folder).appendingPathComponent("Keywords.txt"), atomically: true, encoding: .utf8)
         return (folder, photo)
     }
 
     private func checkMoved(to new: URL, from old: URL) throws {
-        let photo = new.appendingPathComponent("images/2026/2026-11-19/Picked/DSC_0001.JPG")
+        let photo = new.appendingPathComponent("2026/Nov/2026-11-19/Picked/DSC_0001.JPG")
         let path = PortablePath.string(photo)
         #expect(FileManager.default.fileExists(atPath: photo.path))
         #expect(TagStore().tags(for: photo).rating == 5, "sidecars come along")
-        #expect(FileManager.default.fileExists(atPath: new.appendingPathComponent("images/2026/2026-11-19/Rejected").path), "empty folders too")
+        #expect(FileManager.default.fileExists(atPath: new.appendingPathComponent("2026/Nov/2026-11-19/Rejected").path), "empty folders too")
         #expect(!FileManager.default.fileExists(atPath: old.path), "the emptied old folder is removed")
-        #expect(CollectionStore(folder: new.appendingPathComponent("Collections")).loadAll().first?.items == [path])
+        #expect(CollectionStore(folder: DataFolderLayout.metadata(in: new).appendingPathComponent("Collections")).loadAll().first?.items == [path])
         #expect(ImportLog(dataFolder: new).loadAll().first?.files == [path])
-        #expect(ImportHistory(dataFolder: new).load()["k"] == path)
-        let settings = try #require(SharedSettingsStore(folder: new).load())
-        #expect(settings.sidebarFolders == [PortablePath.string(new.appendingPathComponent("images")), "~/Elsewhere"])
-        #expect(FileManager.default.fileExists(atPath: new.appendingPathComponent("Keywords.txt").path))
+        #expect(ImportHistory(dataFolder: new).loadLegacy()["k"] == path)
+        let settings = try #require(SharedSettingsStore(folder: DataFolderLayout.metadata(in: new)).load())
+        #expect(settings.sidebarFolders == [PortablePath.string(new), "~/Elsewhere"])
+        #expect(FileManager.default.fileExists(atPath: DataFolderLayout.metadata(in: new).appendingPathComponent("Keywords.txt").path))
     }
 
     @Test func movesOnTheSameDiskAndRewritesPaths() throws {
@@ -1092,7 +1161,7 @@ private final class Counter: @unchecked Sendable {
         let (old, _) = try makeDataFolder()
         #expect(throws: DataFolderMove.MoveError.sameFolder) { try DataFolderMove.validate(from: old, to: old) }
         #expect(throws: DataFolderMove.MoveError.insideCurrent) {
-            try DataFolderMove.validate(from: old, to: old.appendingPathComponent("images"))
+            try DataFolderMove.validate(from: old, to: old.appendingPathComponent("2026"))
         }
         let full = try makeTempFolder()
         try Data("x".utf8).write(to: full.appendingPathComponent("note.txt"))

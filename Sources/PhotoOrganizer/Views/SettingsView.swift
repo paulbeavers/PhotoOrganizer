@@ -156,7 +156,7 @@ private struct DataFolderSettings: View {
             } header: {
                 Text("Data Folder")
             } footer: {
-                Text("An ordinary folder of files, with no database or catalog: Settings.json (sidebar folders, editors and preferences), one JSON file per collection, and your keyword list (Keywords.txt, Lightroom/Bridge format). Put it in a synced folder to have the same setup on every Mac. Only the data folder's location, folder access permissions and the thumbnail cache stay on each Mac. Ratings, labels, keywords and IPTC fields are always stored in XMP sidecars next to the photos.")
+                Text("An ordinary folder of files, with no database or catalog: your photos in one folder per year, and a Metadata folder with Settings.json (sidebar folders, editors and preferences), one JSON file per collection, the import records and your keyword list (Keywords.txt, Lightroom/Bridge format). Put it in a synced folder to have the same setup on every Mac; sync Metadata everywhere and only the years you want. Only the data folder's location, folder access permissions and the thumbnail cache stay on each Mac. Ratings, labels, keywords and IPTC fields are always stored in XMP sidecars next to the photos.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }

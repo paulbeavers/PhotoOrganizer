@@ -10,14 +10,32 @@ public struct ImportSession: Codable, Identifiable, Hashable, Sendable {
     public var source: String
     /// Imported photos, as portable paths (see `PortablePath`).
     public var files: [String]
+    /// The shots this import brought in (`ImportCandidate.historyKey`), so the import window greys
+    /// them out next time, on any Mac. Kept per import, not in one shared file, so imports on two
+    /// Macs between syncs can't overwrite each other's record.
+    public var shots: [String]
 
-    public init(id: UUID = UUID(), started: Date = Date(), finished: Date? = nil, source: String, files: [String] = []) {
+    public init(id: UUID = UUID(), started: Date = Date(), finished: Date? = nil, source: String,
+                files: [String] = [], shots: [String] = []) {
         self.id = id
         // Whole seconds, so the value survives an ISO-8601 round trip unchanged.
         self.started = Date(timeIntervalSince1970: started.timeIntervalSince1970.rounded(.down))
         self.finished = finished.map { Date(timeIntervalSince1970: $0.timeIntervalSince1970.rounded(.down)) }
         self.source = source
         self.files = files
+        self.shots = shots
+    }
+
+    private enum CodingKeys: String, CodingKey { case id, started, finished, source, files, shots }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(UUID.self, forKey: .id)
+        started = try c.decode(Date.self, forKey: .started)
+        finished = try c.decodeIfPresent(Date.self, forKey: .finished)
+        source = try c.decode(String.self, forKey: .source)
+        files = try c.decodeIfPresent([String].self, forKey: .files) ?? []
+        shots = try c.decodeIfPresent([String].self, forKey: .shots) ?? []   // imports from before shots
     }
 
     public var fileURLs: [URL] { files.map(PortablePath.url) }
@@ -39,7 +57,7 @@ public struct ImportLog: Sendable {
     public let folder: URL
 
     public init(dataFolder: URL) {
-        folder = dataFolder.appendingPathComponent("Imports", isDirectory: true)
+        folder = DataFolderLayout.metadata(in: dataFolder).appendingPathComponent("Imports", isDirectory: true)
     }
 
     private static var encoder: JSONEncoder {
@@ -113,7 +131,7 @@ public struct ImportLog: Sendable {
         return values?.addedToDirectoryDate ?? values?.creationDate
     }
 
-    /// Imports made before the log existed, rebuilt from `ImportHistory.json`: the imported files
+    /// Imports made before the log existed, rebuilt from the old `ImportHistory.json`: the imported files
     /// that still exist, grouped by when they were added to their folder (a gap of more than 15
     /// minutes starts a new import).
     public static func reconstruct(history: [String: String], source: String = "Earlier import") -> [ImportSession] {

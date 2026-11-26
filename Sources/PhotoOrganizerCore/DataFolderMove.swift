@@ -37,8 +37,9 @@ public enum DataFolderMove {
 
     /// Whether `folder` already is a data folder (e.g. synced from another Mac).
     public static func isDataFolder(_ folder: URL) -> Bool {
-        ["Settings.json", "Collections", "Imports", "Keywords.txt", ImportLayout.rootFolderName]
+        ([DataFolderLayout.metadataFolderName] + DataFolderLayout.metadataItems)
             .contains { FileManager.default.fileExists(atPath: folder.appendingPathComponent($0).path) }
+            || !ImportLayout.yearFolders(in: folder).isEmpty
     }
 
     public static func validate(from old: URL, to new: URL) throws {
@@ -134,7 +135,8 @@ public enum DataFolderMove {
         let oldPath = PortablePath.string(old), newPath = PortablePath.string(new)
         func fix(_ path: String) -> String { rebase(path, from: oldPath, to: newPath) ?? path }
 
-        let collections = CollectionStore(folder: dataFolder.appendingPathComponent("Collections"))
+        let metadata = DataFolderLayout.metadata(in: dataFolder)
+        let collections = CollectionStore(folder: metadata.appendingPathComponent("Collections"))
         for var collection in collections.loadAll() {
             let items = collection.items.map(fix), folders = collection.folders.map(fix)
             guard items != collection.items || folders != collection.folders else { continue }
@@ -151,12 +153,12 @@ public enum DataFolderMove {
             try? log.save(session)
         }
 
-        let history = ImportHistory(dataFolder: dataFolder)
-        let entries = history.load()
+        let history = ImportHistory(dataFolder: dataFolder)   // what's left of the old shared file
+        let entries = history.loadLegacy()
         let fixed = entries.mapValues(fix)
-        if fixed != entries { try? history.record(fixed) }
+        if fixed != entries { try? history.writeLegacy(fixed) }
 
-        let settingsStore = SharedSettingsStore(folder: dataFolder)
+        let settingsStore = SharedSettingsStore(folder: metadata)
         if var settings = settingsStore.load() {
             let original = settings
             settings.sidebarFolders = settings.sidebarFolders.map(fix)
@@ -167,7 +169,7 @@ public enum DataFolderMove {
 
     // MARK: - Helpers
 
-    /// "images/2026/…/a.jpg" for a file found under the top-level `item` ("images"). Compared with
+    /// "2026/…/a.jpg" for a file found under the top-level `item` ("2026"). Compared with
     /// symlinks resolved: a folder listing may spell the path differently (/var vs /private/var).
     static func relativePath(_ url: URL, under item: URL) -> String {
         let base = item.resolvingSymlinksInPath().path

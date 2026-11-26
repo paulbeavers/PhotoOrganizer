@@ -42,7 +42,7 @@ app. Both should finish with no errors or warnings.
     collection), photos, tags, selection, filters (`SearchCriteria`), culling, review state, file
     operations, and presentation requests (`namePrompt`, `renameRequest`, `trashRequest`), which
     `ContentView` presents.
-  - `Models/DataFolderModel`: the data folder (`Settings.json`, collections JSON, `Keywords.txt`).
+  - `Models/DataFolderModel`: the data folder (`Metadata/` with `Settings.json`, collections JSON, `Keywords.txt`).
     Owns `settings: SharedSettings`; change it only via `updateSettings { }`, which saves immediately.
   - `Models/EditorSettings`: external editors and launching them.
   - `Services/`: `ThumbnailLoader` (memory + disk cache), `FileSystemWatcher` (FSEvents),
@@ -64,7 +64,13 @@ app. Both should finish with no errors or warnings.
 - **Never put spaces in file or folder names the app creates.** `RenamePlan.sanitize` and
   `ImportLayout.noSpaces` turn whitespace into "_" (renames, imports, new folders, collection files).
 - **Import** (`PhotoOrganizerCore/Import.swift`, `Models/ImportModel.swift`, `Views/ImportView.swift`):
-  destination is always `<data folder>/images/YYYY/Mon/yyyy-MM-dd/Imported/` by capture date (`ImportLayout`).
+  destination is always `<data folder>/YYYY/Mon/yyyy-MM-dd/Imported/` by capture date (`ImportLayout`).
+- **Data folder layout** (`DataFolderLayout`): everything the app writes lives in `<data folder>/Metadata/`
+  (Settings.json, Collections/, Imports/, Keywords.txt); the year folders sit
+  next to it, so `Metadata` and each year can be synced separately (e.g. only recent years on a
+  laptop). Build metadata paths with `DataFolderLayout.metadata(in:)`, never directly under the data
+  folder. The sidebar hides `Metadata`. Older data folders are rearranged at load
+  (`moveMetadataIntoPlace`).
 - **Cull folders** (`PhotoOrganizerCore/CullFolders.swift`): picking / rejecting / unflagging a photo
   in a day's `Imported/`, `Picked/` or `Rejected/` *moves* it (pair together, via `FileOperations.move`,
   so sidecars and editor files travel) to the folder for its new state. Not symlinks: NX Studio
@@ -75,7 +81,11 @@ app. Both should finish with no errors or warnings.
   move, and unpicking confirms before trashing them.
   `ImportPlan` groups same-name files so pairs share a new name; `Importer.run` copies with
   SHA-256 verification (re-read with F_NOCACHE), copies sidecars/editor files, writes import tags,
-  then mirrors to the backup folder. `ImportHistory.json` (data folder) marks shots already imported.
+  then mirrors to the backup folder. Shots already imported are recorded per import
+  (`ImportSession.shots`, read via `ImportHistory.importedShots`), never in one shared file, so
+  imports on two Macs between syncs can't overwrite each other. The old shared
+  `ImportHistory.json` is moved into the import files once (`moveIntoImportLog`); what it can't
+  place stays there, read-only.
   Import options live in `SharedSettings.importOptions`. The running import is saved to the import log
   at the start and shown as `.importSession(id)`, filling from `liveImportURLs` as files land.
 - **Smart collections** (`PhotoOrganizerCore/SmartRules.swift`): `PhotoCollection.rules` (match all/any

@@ -26,7 +26,7 @@ final class CancelFlag: @unchecked Sendable {
 
 /// The import window and the import running behind it.
 ///
-/// Photos are copied into `<data folder>/images/YYYY/Mon/yyyy-MM-dd/Imported/` (see `ImportLayout`), verified,
+/// Photos are copied into `<data folder>/YYYY/Mon/yyyy-MM-dd/Imported/` (see `ImportLayout`), verified,
 /// optionally backed up and tagged. The window closes as soon as an import starts; the grid shows
 /// "Last Import" filling up, so culling can begin while files are still copying.
 @MainActor
@@ -193,9 +193,9 @@ final class ImportModel {
         scanTask = Task {
             let (found, imported) = await Task.detached(priority: .userInitiated) { () -> ([ImportCandidate], Set<URL>) in
                 let found = ImportScanner.candidates(from: roots, recursive: recursive, isCancelled: { cancel.isSet })
-                let history = historyStore.load()
+                let history = historyStore.importedShots()
                 let imported = found.filter { candidate in
-                    if history[candidate.historyKey] != nil { return true }
+                    if history.contains(candidate.historyKey) { return true }
                     // Copied before without the history (e.g. by hand): same name and size in its day folder.
                     guard keepNames else { return false }
                     let target = imagesRoot.appendingPathComponent(ImportLayout.destinationFolder(for: candidate.captureDate))
@@ -267,7 +267,7 @@ final class ImportModel {
         let flag = CancelFlag()
         cancelFlag = flag
         let ejectURL = (source?.isVolume == true && settings.ejectWhenDone) ? source?.url : nil
-        let isFirstImport = !FileManager.default.fileExists(atPath: imagesRoot.path)
+        let isFirstImport = ImportLayout.yearFolders(in: imagesRoot).isEmpty
         let session = ImportSession(started: Date(), source: source?.name ?? "Import")
         isImporting = true
         progress = ImportProgress(filesTotal: plan.fileCount, bytesTotal: plan.byteCount)
@@ -308,14 +308,10 @@ final class ImportModel {
             var session = session
             session.finished = Date()
             session.files = result.imported.map(PortablePath.string)
+            session.shots = result.history.keys.sorted()
             dataFolder.saveImportSession(session)
         }
-        do {
-            try ImportHistory(dataFolder: dataFolder.url).record(result.history)
-        } catch {
-            errorMessage = "The photos were imported, but the import history couldn't be saved: \(error.localizedDescription)"
-        }
-        // The first import creates the images folder: put it in the sidebar once. If the user
+        // The first import creates the first year folder: put the data folder in the sidebar once. If the user
         // removes it later, later imports leave the sidebar alone.
         if isFirstImport, FileManager.default.fileExists(atPath: imagesRoot.path), !browser.isRoot(imagesRoot) {
             browser.addRootFolders([imagesRoot])

@@ -76,9 +76,21 @@ public struct ImportSettings: Codable, Equatable, Sendable {
 
 // MARK: - Layout
 
-/// Where imported photos go: `<data folder>/images/YYYY/Mon/yyyy-MM-dd/Imported/<name>` (see `CullFolders`).
+/// Where imported photos go: `<data folder>/YYYY/Mon/yyyy-MM-dd/Imported/<name>` (see `CullFolders`).
+/// Year folders sit next to `Metadata/` (see `DataFolderLayout`), so a sync app can sync the
+/// settings, collections and import records on every Mac but only some years.
 public enum ImportLayout {
-    public static let rootFolderName = "images"
+    /// Whether `name` is a year folder ("2026").
+    public static func isYearFolder(_ name: String) -> Bool {
+        name.count == 4 && name.allSatisfy(\.isASCIIDigit)
+    }
+
+    /// The year folders directly inside `folder`.
+    public static func yearFolders(in folder: URL) -> [URL] {
+        ((try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.isDirectoryKey],
+                                                       options: [.skipsHiddenFiles])) ?? [])
+            .filter { isYearFolder($0.lastPathComponent) && (try? $0.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true }
+    }
 
     /// Month folder names, January first: always English, whatever the Mac's language, so a synced
     /// data folder has the same folders on every Mac.
@@ -183,30 +195,86 @@ private final class CandidateSlots: @unchecked Sendable {
 
 // MARK: - History (what has been imported before)
 
-/// `ImportHistory.json` in the data folder: shot key → where it was imported to. Lets the import
-/// window grey out photos already imported, on any Mac that shares the data folder.
+/// Which shots were imported before, so the import window greys them out on any Mac that shares
+/// the data folder. Each import file records its own shots (`ImportSession.shots`).
+///
+/// Older versions kept one shared `Metadata/ImportHistory.json` (shot key → imported path), which
+/// two Macs importing between syncs could overwrite. `moveIntoImportLog` hands its entries to the
+/// import files once; any it can't place stay in that file, which is then only ever read.
 public struct ImportHistory: Sendable {
-    public let fileURL: URL
+    public let log: ImportLog
+    /// The old shared file.
+    public let legacyFileURL: URL
 
     public init(dataFolder: URL) {
-        fileURL = dataFolder.appendingPathComponent("ImportHistory.json")
+        log = ImportLog(dataFolder: dataFolder)
+        legacyFileURL = DataFolderLayout.metadata(in: dataFolder).appendingPathComponent("ImportHistory.json")
     }
 
-    public func load() -> [String: String] {
-        guard let data = try? Data(contentsOf: fileURL),
+    /// Every shot imported before.
+    public func importedShots() -> Set<String> {
+        Set(log.loadAll().flatMap(\.shots)).union(loadLegacy().keys)
+    }
+
+    public func loadLegacy() -> [String: String] {
+        guard let data = try? Data(contentsOf: legacyFileURL),
               let entries = try? JSONDecoder().decode([String: String].self, from: data) else { return [:] }
         return entries
     }
 
-    /// Merges `entries` into the file (re-reading it first, in case another Mac added some).
-    public func record(_ entries: [String: String]) throws {
-        guard !entries.isEmpty else { return }
-        var all = load()
-        all.merge(entries) { _, new in new }
-        try FileManager.default.createDirectory(at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+    /// Writes the old shared file (tests and the leftovers of `moveIntoImportLog`); removes it when empty.
+    public func writeLegacy(_ entries: [String: String]) throws {
+        guard !entries.isEmpty else {
+            if FileManager.default.fileExists(atPath: legacyFileURL.path) { try FileManager.default.removeItem(at: legacyFileURL) }
+            return
+        }
+        try FileManager.default.createDirectory(at: legacyFileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
-        try encoder.encode(all).write(to: fileURL, options: .atomic)
+        try encoder.encode(entries).write(to: legacyFileURL, options: .atomic)
+    }
+
+    /// Moves the old shared file's entries into the import files: each shot goes to the import
+    /// that has its photo (wherever culling moved it since), else to an import from the same day.
+    /// Returns how many entries couldn't be placed (they stay in the old file).
+    @discardableResult
+    public func moveIntoImportLog() -> Int {
+        let legacy = loadLegacy()
+        guard !legacy.isEmpty else { return 0 }
+        var sessions = log.loadAll()
+        var byFile: [String: Int] = [:], byDay: [String: Int] = [:]
+        for (index, session) in sessions.enumerated() {
+            for file in session.files {
+                let (day, name) = Self.dayAndName(file)
+                byFile[day + "/" + name] = byFile[day + "/" + name] ?? index
+                byDay[day] = byDay[day] ?? index
+            }
+        }
+        var added: [Int: Set<String>] = [:]
+        var leftover: [String: String] = [:]
+        for (shot, path) in legacy {
+            let (day, name) = Self.dayAndName(path)
+            if let index = byFile[day + "/" + name] ?? byDay[day] {
+                added[index, default: []].insert(shot)
+            } else {
+                leftover[shot] = path
+            }
+        }
+        for (index, shots) in added {
+            sessions[index].shots = Array(Set(sessions[index].shots).union(shots)).sorted()
+            guard (try? log.save(sessions[index])) != nil else { return legacy.count }   // keep the file as it was
+        }
+        try? writeLegacy(leftover)
+        return leftover.count
+    }
+
+    /// The lower-cased day folder (without Imported / Picked / Rejected) and file name of a path.
+    static func dayAndName(_ path: String) -> (day: String, name: String) {
+        var parts = path.lowercased().split(separator: "/", omittingEmptySubsequences: false).map(String.init)
+        let name = parts.popLast() ?? ""
+        let cull = [CullFolders.imported, CullFolders.picked, CullFolders.rejected].map { $0.lowercased() }
+        if let last = parts.last, cull.contains(last) { parts.removeLast() }
+        return (parts.joined(separator: "/"), name)
     }
 }
 
@@ -283,7 +351,7 @@ public struct ImportResult: Sendable {
     /// Imported photos at their new location (primary destination), in order.
     public var imported: [URL] = []
     public var failures: [String] = []
-    /// Entries to add to `ImportHistory`.
+    /// Shot key → imported path, for each shot copied (`ImportSession.shots` records the keys).
     public var history: [String: String] = [:]
     public var wasCancelled = false
 }
@@ -450,4 +518,8 @@ public enum Importer {
         while let chunk = try handle.read(upToCount: 4 << 20), !chunk.isEmpty { hasher.update(data: chunk) }
         return hasher.finalize()
     }
+}
+
+extension Character {
+    var isASCIIDigit: Bool { isASCII && isNumber }
 }

@@ -88,11 +88,12 @@ public enum FolderScanner {
         let hidden = CompanionFileType.folderNames
         return items.filter { url in
             guard !hidden.contains(url.lastPathComponent) else { return false }  // e.g. NX Studio's NKSC_PARAM
+            guard !DataFolderLayout.isMetadataFolder(url) else { return false }  // the data folder's Metadata
             let values = try? url.resourceValues(forKeys: [.isDirectoryKey, .isPackageKey])
             return values?.isDirectory == true && values?.isPackage != true
         }
         .sorted { a, b in
-            // Month folders (images/2026/Jan, Feb…) in calendar order, not alphabetical.
+            // Month folders (2026/Jan, Feb…) in calendar order, not alphabetical.
             let months = ImportLayout.monthNames
             if let ma = months.firstIndex(of: a.lastPathComponent), let mb = months.firstIndex(of: b.lastPathComponent) {
                 return ma < mb
