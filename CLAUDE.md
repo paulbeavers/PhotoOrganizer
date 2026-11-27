@@ -42,7 +42,8 @@ app. Both should finish with no errors or warnings.
     collection), photos, tags, selection, filters (`SearchCriteria`), culling, review state, file
     operations, and presentation requests (`namePrompt`, `renameRequest`, `trashRequest`), which
     `ContentView` presents.
-  - `Models/DataFolderModel`: the data folder (`Metadata/` with `Settings.json`, collections JSON, `Keywords.txt`).
+  - `Models/DataFolderModel`: the data folder (`Settings/Settings.json`) and the open project (its collections JSON,
+    `Keywords.txt`, import log); `openProject`, `createProject`, `deleteProjectInteractively`.
     Owns `settings: SharedSettings`; change it only via `updateSettings { }`, which saves immediately.
   - `Models/EditorSettings`: external editors and launching them.
   - `Services/`: `ThumbnailLoader` (memory + disk cache), `FileSystemWatcher` (FSEvents),
@@ -64,13 +65,19 @@ app. Both should finish with no errors or warnings.
 - **Never put spaces in file or folder names the app creates.** `RenamePlan.sanitize` and
   `ImportLayout.noSpaces` turn whitespace into "_" (renames, imports, new folders, collection files).
 - **Import** (`PhotoOrganizerCore/Import.swift`, `Models/ImportModel.swift`, `Views/ImportView.swift`):
-  destination is always `<data folder>/YYYY/Mon/yyyy-MM-dd/Imported/` by capture date (`ImportLayout`).
-- **Data folder layout** (`DataFolderLayout`): everything the app writes lives in `<data folder>/Metadata/`
-  (Settings.json, Collections/, Imports/, Keywords.txt); the year folders sit
-  next to it, so `Metadata` and each year can be synced separately (e.g. only recent years on a
-  laptop). Build metadata paths with `DataFolderLayout.metadata(in:)`, never directly under the data
-  folder. The sidebar hides `Metadata`. Older data folders are rearranged at load
-  (`moveMetadataIntoPlace`).
+  destination is always `<open project>/YYYY/Mon/yyyy-MM-dd/Imported/` by capture date (`ImportLayout`).
+- **Projects** (`DataFolderLayout`): the data folder holds `Settings/Settings.json` (shared by all
+  projects; in a folder, not loose, so sync apps that pick folders can sync it without every project)
+  and one folder per project: `<Project>/Metadata/` (`Project.json`, Collections/, Imports/,
+  Keywords.txt) next to the project's year folders. A project is self-contained so whole projects
+  can be synced selectively. One project is open at a time (toolbar `ProjectMenu`; the open one is
+  local view state, `openProject` in defaults); collections, smart-collection scope, imports and
+  keywords are the open project's. The open project's folder is always the first sidebar root
+  (not stored in `sidebarFolders`, can't be removed); `sidebarFolders` inside the data folder are not
+  listed. Build paths with `DataFolderModel.projectURL` / `DataFolderLayout.metadata(in: project)`,
+  never directly under the data folder. Older layouts become the project `Main` at load
+  (`DataFolderLayout.upgrade`). Project names: no spaces, not a year, `Metadata`, `Settings` or `images`.
+  Nothing in the data folder may be a loose file at the top: everything is in a syncable folder.
 - **Cull folders** (`PhotoOrganizerCore/CullFolders.swift`): picking / rejecting / unflagging a photo
   in a day's `Imported/`, `Picked/` or `Rejected/` *moves* it (pair together, via `FileOperations.move`,
   so sidecars and editor files travel) to the folder for its new state. Not symlinks: NX Studio
@@ -111,7 +118,7 @@ app. Both should finish with no errors or warnings.
 - Collection files store paths under the home folder as `~/…` (`PortablePath`), so a synced data
   folder works on another Mac. Use `PortablePath.homeDirectory`, never `NSHomeDirectory()`, which points
   into the container when sandboxed.
-- **All configuration goes in the data folder** (`SharedSettings` → `Settings.json`), so a synced
+- **All configuration goes in the data folder** (`SharedSettings` → `Settings/Settings.json`), so a synced
   data folder gives every Mac the same setup. Do not add new `UserDefaults`/`@AppStorage` settings.
   The only things allowed in local defaults: the data folder's own location, `FolderAccess` grants
   (security-scoped bookmarks are machine-specific), view state (last folder, inspector tab) and caches.

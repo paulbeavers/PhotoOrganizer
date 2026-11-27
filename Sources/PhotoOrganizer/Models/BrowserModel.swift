@@ -52,6 +52,7 @@ struct NamePrompt: Identifiable {
         case newCollection(adding: [URL])
         case renameCollection(UUID)
         case newFolder(in: URL)
+        case newProject
     }
 
     let id = UUID()
@@ -63,6 +64,7 @@ struct NamePrompt: Identifiable {
         case .newCollection: "New Collection"
         case .renameCollection: "Rename Collection"
         case .newFolder: "New Folder"
+        case .newProject: "New Project"
         }
     }
 
@@ -215,8 +217,12 @@ final class BrowserModel {
         let defaults = UserDefaults.standard
         syncSidebarWithSettings()
         dataFolder.onMoved = { [weak self] old, new in self?.dataFolderMoved(from: old, to: new) }
-        if let last = defaults.string(forKey: Keys.lastFolder), FileManager.default.fileExists(atPath: last) {
+        dataFolder.onProjectChanged = { [weak self] in self?.projectChanged() }
+        if let last = defaults.string(forKey: Keys.lastFolder), FileManager.default.fileExists(atPath: last),
+           !Self.isInside(last, dataFolder.url.path) || Self.isInside(last, dataFolder.projectURL.path) {
             open(.folder(URL(fileURLWithPath: last, isDirectory: true)))
+        } else {
+            open(.folder(dataFolder.projectURL))
         }
     }
 
@@ -549,6 +555,18 @@ final class BrowserModel {
         }
     }
 
+    /// Another project was opened: the sidebar shows its folder, and the window opens it.
+    private func projectChanged() {
+        syncSidebarWithSettings(force: true)
+        open(.folder(dataFolder.projectURL))
+    }
+
+    /// Whether `path` is `folder` or inside it (ignoring case, like macOS).
+    static func isInside(_ path: String, _ folder: String) -> Bool {
+        let p = path.lowercased(), f = folder.lowercased()
+        return p == f || p.hasPrefix(f.hasSuffix("/") ? f : f + "/")
+    }
+
     // MARK: - Running import
 
     /// The import being copied right now, and its files so far (in import order).
@@ -623,9 +641,14 @@ final class BrowserModel {
         if unique.count != saved.count {
             dataFolder.updateSettings { $0.sidebarFolders = unique }
         }
-        let urls = dataFolder.settings.sidebarFolderURLs
+        // The open project first (always shown, can't be removed), then the user's own folders.
+        // Folders inside the data folder belong to projects and aren't listed on their own.
+        let root = dataFolder.url.path
+        let urls = [dataFolder.projectURL] + dataFolder.settings.sidebarFolderURLs.filter { !Self.isInside($0.path, root) }
         guard force || urls != rootNodes.map(\.url) else { return }
-        rootNodes = urls.map { FolderNode(url: $0, isAccessible: FolderAccess.restoreAccess(to: $0)) }
+        rootNodes = urls.map { url in
+            FolderNode(url: url, isAccessible: url == dataFolder.projectURL || FolderAccess.restoreAccess(to: url))
+        }
     }
 
     func addRootFoldersInteractively() {
@@ -657,6 +680,11 @@ final class BrowserModel {
         let path = PortablePath.string(url)
         dataFolder.updateSettings { $0.sidebarFolders.removeAll { $0 == path } }
         syncSidebarWithSettings()
+    }
+
+    /// The open project's folder: first in the sidebar, and not removable from it.
+    func isProjectFolder(_ url: URL) -> Bool {
+        url.standardizedFileURL.path.caseInsensitiveCompare(dataFolder.projectURL.standardizedFileURL.path) == .orderedSame
     }
 
     /// Compares paths, not URLs, and ignores case like macOS does (`…/images`, `…/images/` and
@@ -955,6 +983,7 @@ final class BrowserModel {
         case .newCollection(let urls): createCollection(named: name, adding: urls)
         case .renameCollection(let id): renameCollection(id, to: name)
         case .newFolder(let parent): createFolder(named: name, in: parent)
+        case .newProject: dataFolder.createProject(named: name)
         }
     }
 
@@ -975,10 +1004,10 @@ final class BrowserModel {
         newSmartCollection(rules: SmartRules(criteria: criteria))
     }
 
-    /// Where smart collections look: the data folder and every sidebar folder this Mac can read,
+    /// Where smart collections look: the open project and every other sidebar folder this Mac can read,
     /// without folders that are inside another one (they'd be scanned twice).
     var smartScope: [URL] {
-        let candidates = [dataFolder.url] + rootNodes.filter(\.isAccessible).map(\.url)
+        let candidates = rootNodes.filter(\.isAccessible).map(\.url)   // the project is the first
         let paths = candidates.map { $0.standardizedFileURL.resolvingSymlinksInPath() }
         func inside(_ child: URL, _ parent: URL) -> Bool {
             child.path.lowercased().hasPrefix(parent.path.lowercased() + "/")

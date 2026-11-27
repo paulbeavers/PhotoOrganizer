@@ -1,7 +1,7 @@
 import Foundation
 
 /// One import: when it ran, where from, and which photos it brought in. Each import is a small
-/// JSON file in `<data folder>/Imports/`, so the list syncs between Macs without merge conflicts.
+/// JSON file in `<project>/Metadata/Imports/`, so the list syncs between Macs without merge conflicts.
 public struct ImportSession: Codable, Identifiable, Hashable, Sendable {
     public var id: UUID
     public var started: Date
@@ -56,8 +56,9 @@ public struct ImportSession: Codable, Identifiable, Hashable, Sendable {
 public struct ImportLog: Sendable {
     public let folder: URL
 
-    public init(dataFolder: URL) {
-        folder = DataFolderLayout.metadata(in: dataFolder).appendingPathComponent("Imports", isDirectory: true)
+    /// The import log of a project (see `DataFolderLayout`).
+    public init(project: URL) {
+        folder = DataFolderLayout.metadata(in: project).appendingPathComponent("Imports", isDirectory: true)
     }
 
     private static var encoder: JSONEncoder {

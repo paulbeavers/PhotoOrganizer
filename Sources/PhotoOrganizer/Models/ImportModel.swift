@@ -26,7 +26,7 @@ final class CancelFlag: @unchecked Sendable {
 
 /// The import window and the import running behind it.
 ///
-/// Photos are copied into `<data folder>/YYYY/Mon/yyyy-MM-dd/Imported/` (see `ImportLayout`), verified,
+/// Photos are copied into `<open project>/YYYY/Mon/yyyy-MM-dd/Imported/` (see `ImportLayout`), verified,
 /// optionally backed up and tagged. The window closes as soon as an import starts; the grid shows
 /// "Last Import" filling up, so culling can begin while files are still copying.
 @MainActor
@@ -187,13 +187,13 @@ final class ImportModel {
         selection = []
         let dcim = source.url.appendingPathComponent("DCIM", isDirectory: true)
         let roots = source.items ?? [FileManager.default.fileExists(atPath: dcim.path) ? dcim : source.url]
-        let historyStore = ImportHistory(dataFolder: dataFolder.url)
+        // Shots imported before, into any project: a card isn't imported twice into two projects.
+        let history = dataFolder.importedShotsInAllProjects()
         let imagesRoot = imagesRoot
         let keepNames = !settings.renameFiles
         scanTask = Task {
             let (found, imported) = await Task.detached(priority: .userInitiated) { () -> ([ImportCandidate], Set<URL>) in
                 let found = ImportScanner.candidates(from: roots, recursive: recursive, isCancelled: { cancel.isSet })
-                let history = historyStore.importedShots()
                 let imported = found.filter { candidate in
                     if history.contains(candidate.historyKey) { return true }
                     // Copied before without the history (e.g. by hand): same name and size in its day folder.
@@ -267,7 +267,6 @@ final class ImportModel {
         let flag = CancelFlag()
         cancelFlag = flag
         let ejectURL = (source?.isVolume == true && settings.ejectWhenDone) ? source?.url : nil
-        let isFirstImport = ImportLayout.yearFolders(in: imagesRoot).isEmpty
         let session = ImportSession(started: Date(), source: source?.name ?? "Import")
         isImporting = true
         progress = ImportProgress(filesTotal: plan.fileCount, bytesTotal: plan.byteCount)
@@ -285,7 +284,7 @@ final class ImportModel {
                     Task { @MainActor in self.fileImported(url, progress: progress) }
                 }
             }.value
-            finish(result, session: session, ejectURL: ejectURL, isFirstImport: isFirstImport)
+            finish(result, session: session, ejectURL: ejectURL)
         }
     }
 
@@ -298,7 +297,7 @@ final class ImportModel {
         if FileManager.default.fileExists(atPath: url.path) { browser.appendToImport(url) }
     }
 
-    private func finish(_ result: ImportResult, session: ImportSession, ejectURL: URL?, isFirstImport: Bool) {
+    private func finish(_ result: ImportResult, session: ImportSession, ejectURL: URL?) {
         isImporting = false
         runningSessionID = nil
         // Record what the import brought in; an import that copied nothing isn't kept.
@@ -310,11 +309,6 @@ final class ImportModel {
             session.files = result.imported.map(PortablePath.string)
             session.shots = result.history.keys.sorted()
             dataFolder.saveImportSession(session)
-        }
-        // The first import creates the first year folder: put the data folder in the sidebar once. If the user
-        // removes it later, later imports leave the sidebar alone.
-        if isFirstImport, FileManager.default.fileExists(atPath: imagesRoot.path), !browser.isRoot(imagesRoot) {
-            browser.addRootFolders([imagesRoot])
         }
         browser.finishImport()
 

@@ -232,10 +232,16 @@ private struct CandidateCell: View {
 
 private struct ImportOptions: View {
     @Environment(ImportModel.self) private var model
+    @Environment(DataFolderModel.self) private var dataFolder
 
     var body: some View {
         Form {
             Section("Destination") {
+                Picker("Project", selection: Binding(get: { dataFolder.project },
+                                                     set: { dataFolder.openProject($0) })) {
+                    ForEach(dataFolder.projects, id: \.self) { Text($0).tag($0) }
+                }
+                .help("Photos go into this project, which is then the open project")
                 LabeledContent("Folders") {
                     Text("YYYY/Mon/yyyy-MM-dd/Imported").font(.callout.monospaced())
                 }

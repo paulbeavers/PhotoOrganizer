@@ -76,9 +76,8 @@ public struct ImportSettings: Codable, Equatable, Sendable {
 
 // MARK: - Layout
 
-/// Where imported photos go: `<data folder>/YYYY/Mon/yyyy-MM-dd/Imported/<name>` (see `CullFolders`).
-/// Year folders sit next to `Metadata/` (see `DataFolderLayout`), so a sync app can sync the
-/// settings, collections and import records on every Mac but only some years.
+/// Where imported photos go: `<project>/YYYY/Mon/yyyy-MM-dd/Imported/<name>` (see `CullFolders`).
+/// Year folders sit next to the project's `Metadata/` (see `DataFolderLayout`).
 public enum ImportLayout {
     /// Whether `name` is a year folder ("2026").
     public static func isYearFolder(_ name: String) -> Bool {
@@ -206,9 +205,9 @@ public struct ImportHistory: Sendable {
     /// The old shared file.
     public let legacyFileURL: URL
 
-    public init(dataFolder: URL) {
-        log = ImportLog(dataFolder: dataFolder)
-        legacyFileURL = DataFolderLayout.metadata(in: dataFolder).appendingPathComponent("ImportHistory.json")
+    public init(project: URL) {
+        log = ImportLog(project: project)
+        legacyFileURL = DataFolderLayout.metadata(in: project).appendingPathComponent("ImportHistory.json")
     }
 
     /// Every shot imported before.

@@ -35,11 +35,13 @@ public enum DataFolderMove {
         visibleItems(in: folder).isEmpty
     }
 
-    /// Whether `folder` already is a data folder (e.g. synced from another Mac).
+    /// Whether `folder` already is a data folder (e.g. synced from another Mac), in this or an
+    /// older layout.
     public static func isDataFolder(_ folder: URL) -> Bool {
-        ([DataFolderLayout.metadataFolderName] + DataFolderLayout.metadataItems)
+        (["Settings.json", DataFolderLayout.settingsFolderName, DataFolderLayout.metadataFolderName] + DataFolderLayout.metadataItems)
             .contains { FileManager.default.fileExists(atPath: folder.appendingPathComponent($0).path) }
             || !ImportLayout.yearFolders(in: folder).isEmpty
+            || !DataFolderLayout.projects(in: folder).isEmpty
     }
 
     public static func validate(from old: URL, to new: URL) throws {
@@ -128,37 +130,42 @@ public enum DataFolderMove {
         return new + path.dropFirst(old.count)
     }
 
-    /// Points everything the data folder stores at the new location: collections (items and
-    /// folders), the import log, the import history, and the settings' sidebar folders and backup
-    /// folder.
+    /// Points everything the data folder stores at the new location: in every project, the
+    /// collections (items and folders), the import log and the import history; and the settings'
+    /// sidebar folders and backup folder.
     public static func rewritePaths(in dataFolder: URL, from old: URL, to new: URL) {
         let oldPath = PortablePath.string(old), newPath = PortablePath.string(new)
-        func fix(_ path: String) -> String { rebase(path, from: oldPath, to: newPath) ?? path }
+        rewriteStoredPaths(in: dataFolder) { rebase($0, from: oldPath, to: newPath) ?? $0 }
+    }
 
-        let metadata = DataFolderLayout.metadata(in: dataFolder)
-        let collections = CollectionStore(folder: metadata.appendingPathComponent("Collections"))
-        for var collection in collections.loadAll() {
-            let items = collection.items.map(fix), folders = collection.folders.map(fix)
-            guard items != collection.items || folders != collection.folders else { continue }
-            collection.items = items
-            collection.folders = folders
-            try? collections.save(collection)
+    /// Applies `fix` to every path the data folder stores (see `rewritePaths`).
+    public static func rewriteStoredPaths(in dataFolder: URL, _ fix: (String) -> String) {
+        for name in DataFolderLayout.projects(in: dataFolder) {
+            let project = dataFolder.appendingPathComponent(name, isDirectory: true)
+            let collections = CollectionStore(folder: DataFolderLayout.metadata(in: project).appendingPathComponent("Collections"))
+            for var collection in collections.loadAll() {
+                let items = collection.items.map(fix), folders = collection.folders.map(fix)
+                guard items != collection.items || folders != collection.folders else { continue }
+                collection.items = items
+                collection.folders = folders
+                try? collections.save(collection)
+            }
+
+            let log = ImportLog(project: project)
+            for var session in log.loadAll() {
+                let files = session.files.map(fix)
+                guard files != session.files else { continue }
+                session.files = files
+                try? log.save(session)
+            }
+
+            let history = ImportHistory(project: project)   // what's left of the old shared file
+            let entries = history.loadLegacy()
+            let fixed = entries.mapValues(fix)
+            if fixed != entries { try? history.writeLegacy(fixed) }
         }
 
-        let log = ImportLog(dataFolder: dataFolder)
-        for var session in log.loadAll() {
-            let files = session.files.map(fix)
-            guard files != session.files else { continue }
-            session.files = files
-            try? log.save(session)
-        }
-
-        let history = ImportHistory(dataFolder: dataFolder)   // what's left of the old shared file
-        let entries = history.loadLegacy()
-        let fixed = entries.mapValues(fix)
-        if fixed != entries { try? history.writeLegacy(fixed) }
-
-        let settingsStore = SharedSettingsStore(folder: metadata)
+        let settingsStore = SharedSettingsStore(folder: DataFolderLayout.settingsFolder(in: dataFolder))
         if var settings = settingsStore.load() {
             let original = settings
             settings.sidebarFolders = settings.sidebarFolders.map(fix)

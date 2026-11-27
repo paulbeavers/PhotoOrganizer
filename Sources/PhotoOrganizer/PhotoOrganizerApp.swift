@@ -74,6 +74,8 @@ struct PhotoCommands: Commands {
                 .keyboardShortcut("i", modifiers: [.command, .shift])
                 .disabled(importer.isImporting)
             Divider()
+            Button("New Project…") { browser.namePrompt = NamePrompt(purpose: .newProject) }
+                .disabled(importer.isImporting)
             Button("New Collection…") {
                 browser.namePrompt = NamePrompt(purpose: .newCollection(adding: browser.includingStacks(browser.selectedURLs)))
             }

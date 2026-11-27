@@ -129,7 +129,7 @@ private struct FolderRow: View {
                 Button("Reveal in Finder") {
                     NSWorkspace.shared.activateFileViewerSelecting([node.url])
                 }
-                if browser.isRoot(node.url) {
+                if browser.isRoot(node.url) && !browser.isProjectFolder(node.url) {
                     Divider()
                     Button("Remove from Sidebar") { browser.removeRootFolder(node.url) }
                 }

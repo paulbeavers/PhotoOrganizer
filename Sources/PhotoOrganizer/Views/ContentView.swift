@@ -30,8 +30,12 @@ struct ContentView: View {
         .navigationSubtitle(subtitle)
         .searchable(text: $browser.criteria.text, placement: .toolbar, prompt: "Name, keyword, caption…")
         .toolbar {
-            // Where photos come in, in plain sight: opens the import window.
             ToolbarItem(placement: .navigation) {
+                ProjectMenu()
+            }
+            // Where photos come in, in plain sight: opens the import window. On the right, just
+            // before the browsing controls.
+            ToolbarItem(placement: .primaryAction) {
                 Button {
                     importer.present()
                 } label: {
@@ -40,6 +44,7 @@ struct ContentView: View {
                 }
                 .help("Import photos from a card or a folder (⇧⌘I)")
                 .disabled(importer.isImporting)
+                .padding(.horizontal, Self.toolbarGap)
             }
             ToolbarItemGroup(placement: .primaryAction) {
                 if browser.currentFolder != nil {
@@ -47,13 +52,15 @@ struct ContentView: View {
                         Label("Include Subfolders", systemImage: "square.stack.3d.down.right")
                     }
                     .help("Show photos from all subfolders")
+                    .padding(.horizontal, Self.toolbarGap)
                 }
-                FilterMenu()
-                SortMenu()
+                FilterMenu().padding(.horizontal, Self.toolbarGap)
+                SortMenu().padding(.horizontal, Self.toolbarGap)
             }
             // The slider gets its own toolbar item so it never shares (and overlaps) space with the menus.
             ToolbarItem(placement: .primaryAction) {
                 ThumbnailSizeSlider(size: $browser.thumbnailSize)
+                    .padding(.horizontal, Self.toolbarGap)
             }
             ToolbarItemGroup(placement: .primaryAction) {
                 Button {
@@ -63,12 +70,14 @@ struct ContentView: View {
                 }
                 .help("Review the selection full-size; select 2–4 photos to compare (Space)")
                 .disabled(browser.visiblePhotos.isEmpty)
+                .padding(.horizontal, Self.toolbarGap)
                 Button {
                     showInspector.toggle()
                 } label: {
                     Label("Inspector", systemImage: "sidebar.right")
                 }
                 .help("Show or hide the inspector")
+                .padding(.horizontal, Self.toolbarGap)
             }
         }
         .overlay {
@@ -157,6 +166,9 @@ struct ContentView: View {
         let count = browser.trashRequest?.urls.count ?? 0
         return "Move \(count) photo\(count == 1 ? "" : "s") to the Trash?"
     }
+
+    /// A little extra room between toolbar items (on each side of each).
+    private static let toolbarGap: CGFloat = 3
 
     private var subtitle: String {
         guard browser.source != nil else { return "" }
@@ -354,7 +366,40 @@ private struct SortMenu: View {
     }
 }
 
-/// A small sheet asking for a name (collections, folders).
+/// The open project, and switching, creating and deleting projects.
+struct ProjectMenu: View {
+    @Environment(DataFolderModel.self) private var dataFolder
+    @Environment(BrowserModel.self) private var browser
+    @Environment(ImportModel.self) private var importer
+
+    var body: some View {
+        Menu {
+            Button("New Project…") { browser.namePrompt = NamePrompt(purpose: .newProject) }
+            Divider()
+            Section("Open Project") {
+                ForEach(dataFolder.projects, id: \.self) { name in
+                    Toggle(name, isOn: Binding(get: { name == dataFolder.project },
+                                               set: { if $0 { dataFolder.openProject(name) } }))
+                }
+            }
+            Divider()
+            Button("Show “\(dataFolder.project)” in Finder") {
+                NSWorkspace.shared.activateFileViewerSelecting([dataFolder.projectURL])
+            }
+            Divider()
+            Button("Delete “\(dataFolder.project)”…") { dataFolder.deleteProjectInteractively(dataFolder.project) }
+                .disabled(dataFolder.projects.count < 2)
+        } label: {
+            // Icon only: the project's name is already the first folder in the sidebar.
+            Label("Projects", systemImage: "briefcase")
+        }
+        .disabled(importer.isImporting || dataFolder.moveProgress != nil)
+        .help(importer.isImporting ? "Wait for the import to finish to switch projects"
+              : "Projects (open: \(dataFolder.project)): switch, create or delete projects")
+    }
+}
+
+/// A small sheet asking for a name (collections, folders, projects).
 struct NamePromptSheet: View {
     @Environment(BrowserModel.self) private var browser
     @Environment(\.dismiss) private var dismiss

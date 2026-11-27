@@ -9,21 +9,32 @@ import UniformTypeIdentifiers
 ///
 /// ```
 /// Photo Organizer/
-///   Settings.json             sidebar folders, external editors, preferences
-///   Collections/<Name>.json   manual collections and smart collections (saved searches)
-///   Keywords.txt              keyword list (Lightroom / Bridge tab-indented format)
+///   Settings/Settings.json             sidebar folders, external editors, preferences (all projects)
+///   <Project>/Metadata/Project.json    one folder per project (see `DataFolderLayout`):
+///   <Project>/Metadata/Collections/    manual and smart collections
+///   <Project>/Metadata/Imports/        one file per import
+///   <Project>/Metadata/Keywords.txt    keyword list (Lightroom / Bridge tab-indented format)
+///   <Project>/2026/Nov/2026-11-19/…    the photos
 /// ```
+/// One project is open at a time; collections, imports and keywords are the open project's.
 /// Point it at a synced folder (iCloud Drive, Dropbox, a NAS) to share everything between Macs.
-/// Only the data folder's own location, sandbox access grants, view state and caches stay local.
+/// Only the data folder's own location, the open project, sandbox access grants, view state and
+/// caches stay local.
 @MainActor
 @Observable
 final class DataFolderModel {
     private enum Keys {
         static let bookmark = "dataFolderBookmark"
         static let legacyBookmark = "libraryFolderBookmark"  // v0.2
+        static let project = "openProject"
     }
 
     private(set) var url: URL
+    /// The open project (a folder in the data folder), and every project there.
+    private(set) var project = DataFolderLayout.defaultProjectName
+    private(set) var projects: [String] = []
+    /// Called after another project is opened (the browser shows it).
+    @ObservationIgnored var onProjectChanged: (() -> Void)?
     private(set) var collections: [PhotoCollection] = []
     private(set) var keywords = KeywordList()
     private(set) var settings = SharedSettings()
@@ -48,6 +59,7 @@ final class DataFolderModel {
             Self.migrateLegacyDefaultFolder()
         }
         defaults.removeObject(forKey: Keys.legacyBookmark)
+        project = defaults.string(forKey: Keys.project) ?? DataFolderLayout.defaultProjectName
         reload()
     }
 
@@ -63,21 +75,25 @@ final class DataFolderModel {
         try? fm.moveItem(at: legacy, to: defaultURL)
     }
 
-    /// Settings, collections, keywords and import records (see `DataFolderLayout`).
-    var metadataURL: URL { DataFolderLayout.metadata(in: url) }
+    /// The open project's folder: its year folders and `Metadata` (see `DataFolderLayout`).
+    var projectURL: URL { projectURL(project) }
+    func projectURL(_ name: String) -> URL { url.appendingPathComponent(name, isDirectory: true) }
+    /// The open project's collections, keywords and import records.
+    var metadataURL: URL { DataFolderLayout.metadata(in: projectURL) }
     var collectionsFolder: URL { metadataURL.appendingPathComponent("Collections", isDirectory: true) }
-    /// Where imports go: `YYYY/Mon/yyyy-MM-dd/Imported/` right in the data folder, next to its
-    /// `Metadata` folder (see `ImportLayout`, `CullFolders`).
-    var imagesURL: URL { url }
+    /// Where imports go: `YYYY/Mon/yyyy-MM-dd/Imported/` in the open project (see `ImportLayout`,
+    /// `CullFolders`).
+    var imagesURL: URL { projectURL }
     var keywordsFile: URL { metadataURL.appendingPathComponent("Keywords.txt") }
     var settingsFile: URL { settingsStore.fileURL }
     private var store: CollectionStore { CollectionStore(folder: collectionsFolder) }
-    private var settingsStore: SharedSettingsStore { SharedSettingsStore(folder: metadataURL) }
+    private var settingsStore: SharedSettingsStore { SharedSettingsStore(folder: DataFolderLayout.settingsFolder(in: url)) }
 
     /// Re-reads everything from disk. Called at launch, when the data folder changes, and whenever
     /// the app becomes active (to pick up changes synced from another Mac).
     func reload() {
-        DataFolderLayout.moveMetadataIntoPlace(in: url)   // data folders from before Metadata/
+        DataFolderLayout.upgrade(url)   // data folders from before projects
+        loadProjects()
         loadSettings()
         let loadedCollections = store.loadAll()
         if loadedCollections != collections { collections = loadedCollections }
@@ -87,13 +103,93 @@ final class DataFolderModel {
         loadImportSessions()
     }
 
+    // MARK: - Projects
+
+    /// Finds the projects; makes `Main` in an empty data folder. If the open project is gone (e.g.
+    /// deleted on another Mac), opens another.
+    private func loadProjects() {
+        var found = DataFolderLayout.projects(in: url)
+        if found.isEmpty, (try? DataFolderLayout.createProject(named: DataFolderLayout.defaultProjectName, in: url)) != nil {
+            found = [DataFolderLayout.defaultProjectName]
+        }
+        if found != projects { projects = found }
+        if !found.contains(project), let other = found.first(where: { $0 == DataFolderLayout.defaultProjectName }) ?? found.first {
+            setProject(other)
+            onProjectChanged?()
+        }
+    }
+
+    private func setProject(_ name: String) {
+        project = name
+        UserDefaults.standard.set(name, forKey: Keys.project)
+        collections = []
+        keywords = KeywordList()
+        importSessions = []
+    }
+
+    /// Opens another project: its folders, collections, imports and keywords.
+    func openProject(_ name: String) {
+        guard name != project, projects.contains(name), moveProgress == nil else { return }
+        setProject(name)
+        reload()
+        onProjectChanged?()
+    }
+
+    /// Makes a new, empty project and opens it.
+    func createProject(named name: String) {
+        do {
+            let created = try DataFolderLayout.createProject(named: name, in: url)
+            projects = DataFolderLayout.projects(in: url)
+            openProject(created)
+        } catch {
+            errorMessage = "Couldn't create the project: \(error.localizedDescription)"
+        }
+    }
+
+    /// Asks, then moves a project's folder (its photos, collections, imports and keywords) to the
+    /// Trash. The last project can't be deleted.
+    func deleteProjectInteractively(_ name: String) {
+        guard projects.count > 1, projects.contains(name), moveProgress == nil else { return }
+        let folder = projectURL(name)
+        let photoCount = (try? FolderScanner.photos(in: folder, recursive: true).count) ?? 0
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = "Delete the project “\(name)”?"
+        alert.informativeText = """
+            Its folder, with \(photoCount == 1 ? "1 photo" : "\(photoCount) photos") and all its \
+            collections, imports and keywords, is moved to the Trash. Other Macs that sync this \
+            project will lose it too.
+            """
+        let delete = alert.addButton(withTitle: "Move to Trash")
+        delete.hasDestructiveAction = true
+        alert.addButton(withTitle: "Cancel")
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        do {
+            try FileManager.default.trashItem(at: folder, resultingItemURL: nil)
+        } catch {
+            errorMessage = "Couldn't move the project to the Trash: \(error.localizedDescription)"
+            return
+        }
+        projects = DataFolderLayout.projects(in: url)
+        if name == project, let other = projects.first {
+            setProject(other)
+            reload()
+            onProjectChanged?()
+        }
+    }
+
     // MARK: - Imports
 
-    private var importLog: ImportLog { ImportLog(dataFolder: url) }
+    private var importLog: ImportLog { ImportLog(project: projectURL) }
+
+    /// Every shot imported into any project on this Mac (the import window greys them out).
+    func importedShotsInAllProjects() -> Set<String> {
+        projects.reduce(into: Set<String>()) { $0.formUnion(ImportHistory(project: projectURL($1)).importedShots()) }
+    }
 
     private func loadImportSessions() {
         let log = importLog
-        let history = ImportHistory(dataFolder: url)
+        let history = ImportHistory(project: projectURL)
         // Imports made before the log existed: rebuild them once from ImportHistory.json.
         if !FileManager.default.fileExists(atPath: log.folder.path) {
             let legacy = history.loadLegacy()
@@ -250,8 +346,8 @@ final class DataFolderModel {
             try DataFolderMove.validate(from: url, to: chosen)
             alert.messageText = "Move your data folder here?"
             alert.informativeText = """
-                Move Everything Here moves your photos (the year folders), collections, imports, \
-                keywords and settings from \(PortablePath.string(url)) to \(PortablePath.string(chosen)), \
+                Move Everything Here moves all your projects (photos, collections, imports and \
+                keywords) and settings from \(PortablePath.string(url)) to \(PortablePath.string(chosen)), \
                 and updates the paths stored in them. On the same disk this takes a moment; on \
                 another disk every file is copied and checked, and the originals are removed only \
                 after everything has been copied.
@@ -288,7 +384,9 @@ final class DataFolderModel {
     private func switchTo(_ folder: URL, bookmark: Data?) {
         if let bookmark { UserDefaults.standard.set(bookmark, forKey: Keys.bookmark) }
         url = folder
+        let previous = project
         reload()
+        if project != previous { onProjectChanged?() }
     }
 
     /// Moves everything to `new` in the background (see `DataFolderMove`), then uses it.
