@@ -35,7 +35,11 @@ final class DataFolderModel {
     private(set) var projects: [String] = []
     /// Called after another project is opened (the browser shows it).
     @ObservationIgnored var onProjectChanged: (() -> Void)?
-    private(set) var collections: [PhotoCollection] = []
+    private(set) var collections: [PhotoCollection] = [] {
+        didSet { refreshPhotoCounts() }
+    }
+    /// How many photos each manual collection shows (existing files, stacks once), for the sidebar.
+    private(set) var photoCounts: [UUID: Int] = [:]
     private(set) var keywords = KeywordList()
     private(set) var settings = SharedSettings()
     /// Every import, newest first (one file each in `Imports/`).
@@ -96,7 +100,7 @@ final class DataFolderModel {
         loadProjects()
         loadSettings()
         let loadedCollections = store.loadAll()
-        if loadedCollections != collections { collections = loadedCollections }
+        if loadedCollections != collections { collections = loadedCollections } else { refreshPhotoCounts() }
         let text = (try? String(contentsOf: keywordsFile, encoding: .utf8)) ?? ""
         let loadedKeywords = KeywordList(text: text)
         if loadedKeywords != keywords { keywords = loadedKeywords }
@@ -437,6 +441,15 @@ final class DataFolderModel {
     }
 
     // MARK: - Collections
+
+    /// Recounts after collections change, files move, or on reload (files may have been deleted
+    /// outside the app).
+    func refreshPhotoCounts() {
+        let stacked = settings.stackSameName
+        let counts = Dictionary(uniqueKeysWithValues: collections.filter { $0.kind == .manual }
+            .map { ($0.id, $0.photoCount(stacked: stacked)) })
+        if counts != photoCounts { photoCounts = counts }
+    }
 
     func collection(_ id: UUID) -> PhotoCollection? {
         collections.first { $0.id == id }

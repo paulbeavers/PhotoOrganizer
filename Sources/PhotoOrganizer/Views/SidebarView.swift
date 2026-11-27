@@ -208,6 +208,7 @@ extension ImportSessionRow {
 
 private struct CollectionRow: View {
     @Environment(BrowserModel.self) private var browser
+    @Environment(DataFolderModel.self) private var dataFolder
     let collection: PhotoCollection
     @State private var isTargeted = false
 
@@ -217,7 +218,7 @@ private struct CollectionRow: View {
                 Text(collection.name).lineLimit(1)
                 Spacer()
                 if collection.kind == .manual {
-                    Text("\(collection.items.count)")
+                    Text("\(dataFolder.photoCounts[collection.id] ?? 0)")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }

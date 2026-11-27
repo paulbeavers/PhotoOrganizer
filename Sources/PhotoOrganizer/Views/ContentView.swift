@@ -99,6 +99,7 @@ struct ContentView: View {
         }
         .onChange(of: dataFolder.settings.stackSameName) {
             browser.rebuildGrid()
+            dataFolder.refreshPhotoCounts()
         }
         .onChange(of: dataFolder.settings.stackCover) {
             browser.rebuildGrid()

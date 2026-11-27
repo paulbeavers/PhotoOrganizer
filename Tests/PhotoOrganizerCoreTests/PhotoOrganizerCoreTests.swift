@@ -646,6 +646,17 @@ private func legacySidecar(rating: Int, keyword: String = "legacy") -> String {
         #expect(FolderScanner.subfolders(of: other).map(\.lastPathComponent) == ["Metadata"])
     }
 
+    @Test func collectionCountsWhatItShows() throws {
+        let folder = try makeTempFolder()
+        let nef = folder.appendingPathComponent("DSC_0001.NEF"), jpg = folder.appendingPathComponent("DSC_0001.JPG")
+        let other = folder.appendingPathComponent("DSC_0002.JPG")
+        for url in [nef, jpg, other] { try writeJPEG(to: url) }
+        let collection = PhotoCollection(name: "Best", kind: .manual,
+                                         items: [nef, jpg, other, folder.appendingPathComponent("gone.jpg")].map(PortablePath.string))
+        #expect(collection.photoCount(stacked: true) == 2, "the pair is one stack; the missing file doesn't count")
+        #expect(collection.photoCount(stacked: false) == 3)
+    }
+
     @Test func projectsAreCreatedListedAndNamedSafely() throws {
         let data = try makeTempFolder()
         #expect(try DataFolderLayout.createProject(named: " Bird Trips ", in: data) == "Bird_Trips")

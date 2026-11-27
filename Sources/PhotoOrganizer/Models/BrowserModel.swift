@@ -886,6 +886,7 @@ final class BrowserModel {
         }
         if !extras.isEmpty {
             failures += FileOperations.trash(extras).failures
+            dataFolder.refreshPhotoCounts()
         }
         applyMoves(moves)
         if !failures.isEmpty {
@@ -1196,6 +1197,7 @@ final class BrowserModel {
                 errorMessage = "Couldn't \(verb) \(failed) item\(failed == 1 ? "" : "s").\n"
                     + result.failures.prefix(10).joined(separator: "\n")
             }
+            dataFolder.refreshPhotoCounts()   // e.g. photos of a collection went to the Trash
             refreshSidebar()
             reload()
         }

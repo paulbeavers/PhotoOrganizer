@@ -232,3 +232,13 @@ public struct CollectionStore: Sendable {
         }
     }
 }
+
+extension PhotoCollection {
+    /// How many photos the collection shows: items whose file exists, and with `stacked`, files
+    /// with the same name in the same folder (a RAW+JPEG pair) once, like the grid.
+    public func photoCount(stacked: Bool) -> Int {
+        let existing = items.map(PortablePath.url).filter { FileManager.default.fileExists(atPath: $0.path) }
+        guard stacked else { return Set(existing.map { $0.path.lowercased() }).count }
+        return Set(existing.map { $0.deletingPathExtension().path.lowercased() }).count
+    }
+}
