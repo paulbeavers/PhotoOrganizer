@@ -49,7 +49,19 @@ Checking sharpness:
 - **Histogram and clipping warnings** in the loupe.
 
 Machine-assisted hints (suggestions to confirm, never automatic deletion):
-- Likely blurry (focus / motion), eyes closed / face quality (Vision), badly over- or under-exposed.
+- ✅ built 2026-11-27: **Recommend** → *Recommendations* collection. Bursts (Keep / Burst), soft
+  vs a look-alike, blurry on its own, eyes closed / face quality, too dark / bright, accidental /
+  weak (Apple quality score). Whole days, cached per Mac.
+
+Next for recommendations (discussed 2026-11-27, saved for later; suggested order 1+2, then 3):
+1. **Accept a burst in one key:** in Recommendations, e.g. ⇧K picks the Keep frame and rejects
+   the burst's other frames; in compare, P on one frame = "pick this, reject the rest".
+2. **Run Recommend automatically after an import**, in the background, so the badges are there
+   when culling starts.
+3. **Zoom to the focus point** (above) now has the data: the analysis already reads the EXIF
+   subject area. With linked zoom/pan in compare.
+- **Done with a day:** when nothing in a day is unflagged, offer to move its Rejected photos to
+  the Trash in one step.
 
 ## 3. Getting to the good images
 
