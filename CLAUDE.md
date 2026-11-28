@@ -169,6 +169,11 @@ app. Both should finish with no errors or warnings.
   (setting `stackCover`: newest export on top, else RAW). Exports are files not in the import log
   or non-RAW files saved over a minute after the RAW (e.g. an export saved over the camera JPEG). A flag change on an
   export also goes to its originals in `updateTags`, so cull moves still happen.
+- **The photo grid must never demand a width:** use `GridItem(.adaptive(minimum: cell, maximum: cell))`,
+  not a column count computed from the measured width with `.fixed` columns. The fixed version made
+  the detail column's minimum its current width, so the sidebar couldn't be widened, and when the
+  window shrank or went full screen the split view squeezed the sidebar below its minimum, clipping
+  its contents on the left. (`columnCount` is still computed, with the same formula, for arrow keys.)
 - `BrowserModel.visiblePhotos` is cached and recomputed in `didSet` of `photos`, `tags`,
   `criteria` and the sort settings. Assign `tags` in bulk (build a copy, then assign once), not
   key by key in a loop.

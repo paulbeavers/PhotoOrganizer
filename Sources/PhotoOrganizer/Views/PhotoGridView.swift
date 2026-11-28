@@ -11,6 +11,7 @@ struct PhotoGridView: View {
     private let spacing: CGFloat = 10
     private let padding: CGFloat = 16
     private var cellWidth: CGFloat { browser.thumbnailSize + PhotoCell.inset * 2 }
+    /// For arrow keys: the columns the adaptive grid fits into the current width (same formula).
     private var columnCount: Int { max(1, Int((width - padding * 2 + spacing) / (cellWidth + spacing))) }
 
     var body: some View {
@@ -35,7 +36,8 @@ struct PhotoGridView: View {
                 grid(browser.gridItems)
             }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        // Never ask for more width than one column: the sidebar and inspector take what they need.
+        .frame(minWidth: cellWidth + padding * 2, maxWidth: .infinity, maxHeight: .infinity)
         .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { width = $0 }
         .focusable()
         .focused($isFocused)
@@ -82,7 +84,11 @@ struct PhotoGridView: View {
     private func grid(_ items: [GridEntry]) -> some View {
         ScrollViewReader { proxy in
             ScrollView {
-                LazyVGrid(columns: Array(repeating: GridItem(.fixed(cellWidth), spacing: spacing), count: columnCount),
+                // Adaptive, not a fixed number of fixed columns: the grid fits as many cells as the
+                // width allows. A column count taken from the measured width made the grid demand
+                // that width, so the split view couldn't widen the sidebar and squeezed it instead
+                // (its contents clipped on the left) when the window shrank or went full screen.
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: cellWidth, maximum: cellWidth), spacing: spacing)],
                           spacing: spacing) {
                     ForEach(items) { item in
                         let photo = item.photo
