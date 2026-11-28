@@ -88,6 +88,20 @@ public enum DataFolderLayout {
         return name
     }
 
+    /// The total size of the files in `folder` (everything in it, sidecars and metadata included):
+    /// roughly what syncing it moves. Checks `isCancelled` as it goes.
+    public static func size(of folder: URL, isCancelled: () -> Bool = { false }) -> Int64 {
+        let keys: [URLResourceKey] = [.fileSizeKey, .isRegularFileKey]
+        guard let enumerator = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: keys) else { return 0 }
+        var total: Int64 = 0
+        while let url = enumerator.nextObject() as? URL {
+            if isCancelled() { break }
+            guard let values = try? url.resourceValues(forKeys: Set(keys)), values.isRegularFile == true else { continue }
+            total += Int64(values.fileSize ?? 0)
+        }
+        return total
+    }
+
     // MARK: - Older layouts
 
     /// Brings a data folder from an older version up to date: `Settings.json` (at the top or in

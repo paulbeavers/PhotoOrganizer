@@ -95,6 +95,31 @@ app. Both should finish with no errors or warnings.
   place stays there, read-only.
   Import options live in `SharedSettings.importOptions`. The running import is saved to the import log
   at the start and shown as `.importSession(id)`, filling from `liveImportURLs` as files land.
+- **Recommendations** (`PhotoOrganizerCore/Recommendations.swift`, `BrowserModel+Recommendations.swift`):
+  suggestions only, never flags or moves. `Recommender.analyze` reads the embedded preview:
+  capture time (with sub-seconds), sharpness (Laplacian variance in the EXIF subject area, else the
+  mean of the 3 sharpest tiles of a 6×4 grid; saliency picked the sky in landscapes) and a Vision
+  feature print. `recommend`: a burst is consecutive shots ≤3 s apart with print distance ≤0.45;
+  soft only means < 0.5 × a direct look-alike (distance ≤0.35): never against the whole day or a
+  chained cluster (a hazy landscape has far less detail than a close-up; both were tried and
+  flagged good landscapes). Blurry on its own (`Recommender.detail`, 3000 px preview): detail at full
+  size ÷ half size in the 3 most detailed tiles < 0.30, with texture ≥ 500 (raw sharpness can't
+  do it: blurred leaves and gravel stay "detailed"; edge direction didn't separate motion blur
+  either). Distant hazy landscapes also score ~0.28: acceptable only because picked photos get no
+  suggestion. Own problems (`ShotAnalysis.ownProblem`): closed eyes (eye outline
+  height/width < 0.1 on faces ≥6% wide; uncalibrated, no face photos to test on), too dark/bright
+  only when *nothing* is bright/dark (99th/1st percentile: a moon on black must pass), Vision
+  aesthetics `isUtility` → Accidental, `overallScore` < −0.4 → Weak. A burst keeps open eyes first,
+  then sharpness × face quality; closed-eye twins don't make a frame "soft". Bump
+  `ShotAnalysis.currentVersion` when the analysis changes (cached ones are redone). Thresholds
+  were calibrated on real shoots. Results live in
+  `RecommendationStore` (Caches, per Mac, never the data folder). Field `.suggestion` in
+  `SmartRules`; Recommend opens/creates the project's "Recommendations" collection (any suggestion,
+  not rejected: rejects beside each burst's Keep frame; was "Suggested Rejects", renamed on use).
+  Recommend always analyzes whole days (`CullFolders.dayFolder` of the photos shown, read from
+  disk with their sidecar flags), never just the view: run on a subset (e.g. the collection
+  itself) it lost the context and turned rejects into Keeps. Rejected shots are left out; picked
+  ones are the frames bursts keep.
 - **Smart collections** (`PhotoOrganizerCore/SmartRules.swift`): `PhotoCollection.rules` (match all/any
   of `SmartRule`s); older collections' `criteria` are converted by `effectiveRules`. The browser
   applies rules live in `refilter()`; EXIF (camera/lens/capture date) and import dates are read into

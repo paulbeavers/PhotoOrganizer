@@ -139,6 +139,12 @@ final class BrowserModel {
     /// EXIF and import dates for smart-collection rules; loaded only when the open collection's
     /// rules need them.
     private(set) var ruleInfo: [URL: RuleInfo] = [:] { didSet { refilter() } }
+    /// Culling suggestions on this Mac (see `Recommender`), by `RecommendationStore.key`.
+    var recommendations: [String: Recommendation] = [:] { didSet { refilter() } }
+    /// While Recommend is analyzing: how far along it is.
+    var recommendProgress: RecommendProgress?
+    @ObservationIgnored let recommendationStore = RecommendationStore.standard
+    @ObservationIgnored var analysisCache: [String: ShotAnalysis] = [:]
     /// Camera and lens of photos already read, so the smart-collection editor's lists open fast
     /// the second time.
     @ObservationIgnored private var gearCache: [URL: GearInfo] = [:]
@@ -218,6 +224,7 @@ final class BrowserModel {
         syncSidebarWithSettings()
         dataFolder.onMoved = { [weak self] old, new in self?.dataFolderMoved(from: old, to: new) }
         dataFolder.onProjectChanged = { [weak self] in self?.projectChanged() }
+        loadRecommendations()
         if let last = defaults.string(forKey: Keys.lastFolder), FileManager.default.fileExists(atPath: last),
            !Self.isInside(last, dataFolder.url.path) || Self.isInside(last, dataFolder.projectURL.path) {
             open(.folder(URL(fileURLWithPath: last, isDirectory: true)))
@@ -260,7 +267,8 @@ final class BrowserModel {
             if let rules {
                 let info = ruleInfo[photo.url]
                 let facts = PhotoFacts(url: photo.url, tags: photoTags, captureDate: info?.captureDate,
-                                       importDate: info?.importDate, camera: info?.camera, lens: info?.lens)
+                                       importDate: info?.importDate, camera: info?.camera, lens: info?.lens,
+                                       suggestion: recommendation(for: photo.url)?.suggestion)
                 guard rules.matches(facts) else { return false }
             }
             return criteria.matches(name: photo.name, tags: photoTags)
@@ -271,7 +279,7 @@ final class BrowserModel {
 
     // MARK: - Stacks
 
-    static func stackKey(for url: URL) -> String {
+    nonisolated static func stackKey(for url: URL) -> String {
         url.deletingLastPathComponent().standardizedFileURL.path + "/" + url.deletingPathExtension().lastPathComponent.lowercased()
     }
 
@@ -944,6 +952,7 @@ final class BrowserModel {
     private func applyMoves(_ moves: [URL: URL]) {
         guard !moves.isEmpty else { return }
         dataFolder.relocate(moves)
+        relocateRecommendations(moves)
         // The move may have created a day's Picked / Rejected folder: show it in the sidebar tree.
         let parents = Set(moves.values.map { $0.deletingLastPathComponent() })
         if parents.contains(where: { !sidebarShows($0) }) { refreshSidebar() }
@@ -1198,6 +1207,7 @@ final class BrowserModel {
                     + result.failures.prefix(10).joined(separator: "\n")
             }
             dataFolder.refreshPhotoCounts()   // e.g. photos of a collection went to the Trash
+            dataFolder.refreshProjectSize()
             refreshSidebar()
             reload()
         }

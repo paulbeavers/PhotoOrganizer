@@ -646,6 +646,15 @@ private func legacySidecar(rating: Int, keyword: String = "legacy") -> String {
         #expect(FolderScanner.subfolders(of: other).map(\.lastPathComponent) == ["Metadata"])
     }
 
+    @Test func projectSizeAddsUpItsFiles() throws {
+        let project = try makeTempFolder()
+        let day = project.appendingPathComponent("2026/Nov/2026-11-19/Imported")
+        try FileManager.default.createDirectory(at: day, withIntermediateDirectories: true)
+        try Data(count: 1000).write(to: day.appendingPathComponent("a.NEF"))
+        try Data(count: 234).write(to: day.appendingPathComponent("a.xmp"))
+        #expect(DataFolderLayout.size(of: project) == 1234)
+    }
+
     @Test func collectionCountsWhatItShows() throws {
         let folder = try makeTempFolder()
         let nef = folder.appendingPathComponent("DSC_0001.NEF"), jpg = folder.appendingPathComponent("DSC_0001.JPG")
@@ -1324,5 +1333,116 @@ private final class Counter: @unchecked Sendable {
         try Data("x".utf8).write(to: folder.appendingPathComponent("DSC_0002.NEF.pp3"))
         #expect(EditDetector.editors(of: nef) == ["Camera Raw", "NX Studio"])
         #expect(EditDetector.editors(of: plain) == ["RawTherapee"])
+    }
+}
+
+@Suite struct RecommenderTests {
+    private let t0 = Date(timeIntervalSince1970: 1_000_000)
+    private func shot(_ id: String, at seconds: Double, sharpness: Double) -> Recommender.Shot {
+        (id, id + ".NEF", ShotAnalysis(captureDate: t0 + seconds, sharpness: sharpness))
+    }
+
+    /// a, b, c are one scene; d and e another; f is alone.
+    private func scene(_ id: String) -> Int { ["a": 0, "b": 0, "c": 0, "d": 1, "e": 1, "f": 2][id.prefix(1).description]! }
+    private func distances(_ shots: [Recommender.Shot]) -> (Int, Int) -> Float? {
+        { i, j in self.scene(shots[i].id) == self.scene(shots[j].id) ? 0.1 : 0.9 }
+    }
+
+    @Test func burstKeepsItsSharpestFrame() {
+        let shots = [shot("a1", at: 0, sharpness: 900), shot("a2", at: 0.5, sharpness: 1500), shot("a3", at: 1.2, sharpness: 1400),
+                     shot("f1", at: 60, sharpness: 100)]
+        let result = Recommender.recommend(shots, distance: distances(shots))
+        #expect(result["a2"] == Recommendation(suggestion: .bestOfBurst, burstSize: 3))
+        #expect(result["a1"] == Recommendation(suggestion: .burstReject, burstSize: 3, keeper: "a2.NEF"))
+        #expect(result["a3"]?.suggestion == .burstReject)
+        #expect(result["f1"] == nil, "a scene shot once is never called soft, however little detail it has")
+    }
+
+    @Test func burstNeedsSameSceneAndSecondsApart() {
+        let shots = [shot("a1", at: 0, sharpness: 1000), shot("d1", at: 1, sharpness: 1000),   // a new scene right after
+                     shot("a2", at: 30, sharpness: 1000)]                                       // same scene, much later
+        let result = Recommender.recommend(shots, distance: distances(shots))
+        #expect(result.values.allSatisfy { $0.suggestion != .burstReject && $0.suggestion != .bestOfBurst })
+    }
+
+    @Test func alreadyPickedFrameIsTheOneKept() {
+        let shots = [shot("a1", at: 0, sharpness: 900), shot("a2", at: 1, sharpness: 1500)]
+        let result = Recommender.recommend(shots, kept: ["a1"], distance: distances(shots))
+        #expect(result["a1"]?.suggestion == .bestOfBurst)
+        #expect(result["a2"]?.keeper == "a1.NEF")
+    }
+
+    @Test func softOnlyAgainstALookAlike() {
+        let shots = [shot("d1", at: 0, sharpness: 2000), shot("d2", at: 600, sharpness: 700),   // twin, much softer
+                     shot("e1", at: 1200, sharpness: 1500),                                     // twin, a bit softer
+                     shot("f1", at: 1800, sharpness: 50)]                                       // alone
+        let result = Recommender.recommend(shots, distance: distances(shots))
+        #expect(result["d2"]?.suggestion == .soft)
+        #expect(result["e1"] == nil && result["d1"] == nil && result["f1"] == nil)
+    }
+
+    @Test func ownProblemsAreConservative() {
+        typealias E = ShotAnalysis.Exposure
+        func problem(_ exposure: E? = nil, detail: ShotAnalysis.Detail? = nil, score: Float? = 0.5, utility: Bool = false,
+                     closed: Bool = false) -> Suggestion? {
+            let shots = [("x", "x.NEF", ShotAnalysis(captureDate: nil, sharpness: 1000, exposure: exposure, detail: detail, qualityScore: score,
+                                                       isUtility: utility, faces: [.init(quality: 0.5, eyesClosed: closed)]))]
+            return Recommender.recommend(shots, distance: { _, _ in nil })["x"]?.suggestion
+        }
+        #expect(problem(E(mean: 110, low: 10, high: 240, blown: 0.02)) == nil, "a normal photo")
+        #expect(problem(E(mean: 7, low: 0, high: 200, blown: 0.001)) == nil, "the moon on a black sky is fine")
+        #expect(problem(E(mean: 9, low: 0, high: 30, blown: 0)) == .tooDark, "nothing bright at all")
+        #expect(problem(E(mean: 245, low: 220, high: 255, blown: 0.3)) == .tooBright)
+        #expect(problem(E(mean: 180, low: 20, high: 255, blown: 0.6)) == .tooBright, "mostly blown out")
+        #expect(problem(score: -0.9) == .weak)
+        #expect(problem(score: -0.2) == nil)
+        #expect(problem(utility: true) == .accidental)
+        #expect(problem(closed: true) == .eyesClosed)
+        #expect(problem(detail: .init(ratio: 0.27, texture: 2700)) == .blurry, "motion-blurred gravel")
+        #expect(problem(detail: .init(ratio: 0.55, texture: 2700)) == nil, "sharp")
+        #expect(problem(detail: .init(ratio: 0.29, texture: 190)) == nil, "too dark or empty to judge")
+    }
+
+    @Test func burstNeverKeepsClosedEyes() {
+        let open = ShotAnalysis(captureDate: t0, sharpness: 800, faces: [.init(quality: 0.4, eyesClosed: false)])
+        let closed = ShotAnalysis(captureDate: t0 + 1, sharpness: 2000, faces: [.init(quality: 0.6, eyesClosed: true)])
+        let result = Recommender.recommend([("a1", "a1.NEF", open), ("a2", "a2.NEF", closed)], distance: { _, _ in 0.1 })
+        #expect(result["a1"]?.suggestion == .bestOfBurst)
+        #expect(result["a2"]?.suggestion == .burstReject)
+    }
+
+    @Test func olderAnalysesAreRedone() throws {
+        let json = #"{"sharpness": 3, "captureDate": 10}"#
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .secondsSince1970
+        let old = try decoder.decode(ShotAnalysis.self, from: Data(json.utf8))
+        #expect(!old.isCurrent)
+        #expect(ShotAnalysis(captureDate: nil, sharpness: 1).isCurrent)
+    }
+
+    @Test func suggestionRuleMatches() {
+        let facts = { (s: Suggestion?) in PhotoFacts(url: URL(fileURLWithPath: "/x.jpg"), tags: .empty, suggestion: s) }
+        let reject = SmartRule(field: .suggestion, op: .is, value: "reject")
+        #expect(reject.matches(facts(.soft)) && reject.matches(facts(.burstReject)))
+        #expect(!reject.matches(facts(.bestOfBurst)) && !reject.matches(facts(nil)))
+        #expect(SmartRule(field: .suggestion, op: .is, value: "best").matches(facts(.bestOfBurst)))
+    }
+
+    @Test func storeRoundTrips() throws {
+        let store = RecommendationStore(fileURL: try makeTempFolder().appendingPathComponent("r.json"))
+        var contents = RecommendationStore.Contents()
+        contents.analyses["x"] = ShotAnalysis(captureDate: Date(timeIntervalSince1970: 12.5), sharpness: 3)
+        contents.recommendations["/a.nef"] = Recommendation(suggestion: .burstReject, burstSize: 2, keeper: "b.NEF")
+        try store.save(contents)
+        let loaded = store.load()
+        #expect(loaded.analyses == contents.analyses)
+        #expect(loaded.recommendations == contents.recommendations)
+    }
+
+    @Test func analyzesARealImage() throws {
+        let url = try makeTempFolder().appendingPathComponent("a.jpg")
+        try writeJPEG(to: url)
+        let analysis = try #require(Recommender.analyze(url))
+        #expect(analysis.sharpness >= 0)
     }
 }

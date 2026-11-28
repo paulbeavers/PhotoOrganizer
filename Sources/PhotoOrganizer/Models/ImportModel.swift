@@ -311,6 +311,7 @@ final class ImportModel {
             dataFolder.saveImportSession(session)
         }
         browser.finishImport()
+        dataFolder.refreshProjectSize()
 
         let count = result.imported.count
         var summary = "Imported \(count) photo\(count == 1 ? "" : "s")"

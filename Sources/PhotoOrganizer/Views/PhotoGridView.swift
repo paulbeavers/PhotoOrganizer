@@ -92,7 +92,8 @@ struct PhotoGridView: View {
                                   isSelected: browser.selection.contains(photo.url),
                                   size: browser.thumbnailSize,
                                   showsFolder: browser.includeSubfolders || browser.currentFolder == nil,
-                                  stack: item.stack)
+                                  stack: item.stack,
+                                  recommendation: browser.recommendation(for: photo.url))
                             .id(photo.url)
                             .gesture(TapGesture(count: 2).onEnded {
                                 editors.open(browser.targets(for: photo.url))
@@ -203,6 +204,8 @@ struct PhotoCell: View {
     var showsFolder = false
     /// Set when the photo is part of a stack of same-name files.
     var stack: StackInfo? = nil
+    /// The app's culling suggestion (shown while the photo is unflagged).
+    var recommendation: Recommendation? = nil
 
     @Environment(\.displayScale) private var displayScale
     @State private var image: CGImage?
@@ -231,6 +234,7 @@ struct PhotoCell: View {
             .opacity(isRejected ? 0.35 : 1)
             .overlay(alignment: .topLeading) { flagBadge }
             .overlay(alignment: .bottomLeading) { stackBadge }
+            .overlay(alignment: .bottomTrailing) { suggestionBadge }
             .overlay(alignment: .topTrailing) {
                 if let label = tags?.label {
                     Circle().fill(label.color)
@@ -314,6 +318,24 @@ struct PhotoCell: View {
     }
 
     /// "NEF+JPG" on a closed stack, "1/2" on each file of an open one.
+    /// A quiet hint such as "Soft" or "Keep", until the photo is rejected (or a suggested reject is picked).
+    @ViewBuilder private var suggestionBadge: some View {
+        if let recommendation, tags?.isRejected != true,
+           tags?.isPicked != true || recommendation.suggestion == .bestOfBurst {
+            HStack(spacing: 3) {
+                Image(systemName: recommendation.suggestion.isReject ? "wand.and.stars.inverse" : "wand.and.stars")
+                Text(recommendation.badge)
+            }
+            .font(.caption2.weight(.semibold))
+            .foregroundStyle(.white)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 2)
+            .background(Capsule().fill(recommendation.suggestion.isReject ? Color.orange.opacity(0.75) : Color.green.opacity(0.7)))
+            .padding(4)
+            .help("Suggestion: " + recommendation.explanation)
+        }
+    }
+
     @ViewBuilder private var stackBadge: some View {
         if let stack {
             HStack(spacing: 3) {

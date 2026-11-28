@@ -189,6 +189,11 @@ private struct RuleRow: View {
                 Text("Rejected").tag("rejected")
             }
             .labelsHidden()
+        case .suggestion:
+            Picker("Suggestion", selection: $rule.value) {
+                ForEach(SmartSuggestion.allCases) { Text($0.displayName).tag($0.rawValue) }
+            }
+            .labelsHidden()
         case .label:
             Picker("Label", selection: $rule.value) {
                 ForEach(ColorLabel.allCases) { Text($0.rawValue).tag($0.rawValue) }
@@ -284,6 +289,7 @@ enum SmartRulesSummary {
             switch rule.field.kind {
             case .rating: value = rule.value == "0" ? "unrated" : String(repeating: "★", count: Int(rule.value) ?? 0)
             case .fileType: value = SmartFileType(rawValue: rule.value)?.displayName ?? rule.value
+            case .suggestion: value = SmartSuggestion(rawValue: rule.value)?.displayName ?? rule.value
             case .date where rule.op == .inLastDays: value = "\(rule.value) days"
             case .keyword: value = Keyword.display(rule.value)
             default: value = rule.value

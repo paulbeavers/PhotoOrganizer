@@ -33,6 +33,9 @@ final class DataFolderModel {
     /// The open project (a folder in the data folder), and every project there.
     private(set) var project = DataFolderLayout.defaultProjectName
     private(set) var projects: [String] = []
+    /// The open project's size on disk (nil while it's being measured), for the window subtitle.
+    private(set) var projectSize: Int64?
+    @ObservationIgnored private var sizeTask: Task<Void, Never>?
     /// Called after another project is opened (the browser shows it).
     @ObservationIgnored var onProjectChanged: (() -> Void)?
     private(set) var collections: [PhotoCollection] = [] {
@@ -105,6 +108,21 @@ final class DataFolderModel {
         let loadedKeywords = KeywordList(text: text)
         if loadedKeywords != keywords { keywords = loadedKeywords }
         loadImportSessions()
+        refreshProjectSize()
+    }
+
+    /// Measures the open project in the background. Called on reload (launch, switching projects,
+    /// returning to the app) and after imports and file operations.
+    func refreshProjectSize() {
+        let folder = projectURL, name = project
+        sizeTask?.cancel()
+        sizeTask = Task {
+            let size = await Task.detached(priority: .utility) {
+                DataFolderLayout.size(of: folder, isCancelled: { Task.isCancelled })
+            }.value
+            guard !Task.isCancelled, name == project else { return }
+            if size != projectSize { projectSize = size }
+        }
     }
 
     // MARK: - Projects
@@ -126,6 +144,7 @@ final class DataFolderModel {
     private func setProject(_ name: String) {
         project = name
         UserDefaults.standard.set(name, forKey: Keys.project)
+        projectSize = nil
         collections = []
         keywords = KeywordList()
         importSessions = []

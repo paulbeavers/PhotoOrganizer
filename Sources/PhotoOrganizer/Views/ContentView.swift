@@ -63,6 +63,8 @@ struct ContentView: View {
                     .padding(.horizontal, Self.toolbarGap)
             }
             ToolbarItemGroup(placement: .primaryAction) {
+                RecommendButton()
+                    .padding(.horizontal, Self.toolbarGap)
                 Button {
                     browser.startReview()
                 } label: {
@@ -177,6 +179,9 @@ struct ContentView: View {
         var text = shown == total ? "\(total) photos" : "\(shown) of \(total) photos"
         if !browser.selection.isEmpty { text += " · \(browser.selection.count) selected" }
         if browser.isLoading { text += " · loading…" }
+        if let size = dataFolder.projectSize {
+            text += " · " + ByteCountFormatter.string(fromByteCount: size, countStyle: .file)
+        }
         return text
     }
 
@@ -364,6 +369,31 @@ private struct SortMenu: View {
             Label("Sort", systemImage: "arrow.up.arrow.down")
         }
         .help("Sort order")
+    }
+}
+
+/// Analyzes the days of the photos shown, then opens Recommendations.
+struct RecommendButton: View {
+    @Environment(BrowserModel.self) private var browser
+
+    var body: some View {
+        if let progress = browser.recommendProgress {
+            HStack(spacing: 6) {
+                ProgressView(value: Double(progress.done), total: Double(max(progress.total, 1)))
+                    .progressViewStyle(.circular)
+                    .controlSize(.small)
+                Text("\(progress.done)/\(progress.total)").font(.caption).monospacedDigit()
+            }
+            .help("Analyzing the photos of these days")
+        } else {
+            Button {
+                browser.recommend()
+            } label: {
+                Label("Recommend", systemImage: "wand.and.stars")
+            }
+            .help("Suggest rejects for the days of the photos shown: weaker burst frames, soft, closed eyes, badly exposed or weak photos. Opens Recommendations; nothing is flagged or moved.")
+            .disabled(browser.visiblePhotos.isEmpty)
+        }
     }
 }
 

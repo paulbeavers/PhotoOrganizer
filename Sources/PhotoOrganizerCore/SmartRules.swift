@@ -6,7 +6,7 @@ import UniformTypeIdentifiers
 /// What a smart-collection rule looks at.
 public enum SmartField: String, Codable, CaseIterable, Identifiable, Sendable {
     case keyword, anyText, fileName, title, caption, creator, copyright, location
-    case rating, flag, label, fileType, camera, lens, captureDate, importDate
+    case rating, flag, label, fileType, camera, lens, captureDate, importDate, suggestion
 
     public var id: String { rawValue }
 
@@ -28,10 +28,11 @@ public enum SmartField: String, Codable, CaseIterable, Identifiable, Sendable {
         case .lens: "Lens"
         case .captureDate: "Capture date"
         case .importDate: "Import date"
+        case .suggestion: "Suggestion"
         }
     }
 
-    public enum Kind: Sendable { case text, keyword, rating, flag, label, fileType, date }
+    public enum Kind: Sendable { case text, keyword, rating, flag, label, fileType, date, suggestion }
 
     public var kind: Kind {
         switch self {
@@ -42,6 +43,7 @@ public enum SmartField: String, Codable, CaseIterable, Identifiable, Sendable {
         case .label: .label
         case .fileType: .fileType
         case .captureDate, .importDate: .date
+        case .suggestion: .suggestion
         }
     }
 
@@ -56,7 +58,7 @@ public enum SmartField: String, Codable, CaseIterable, Identifiable, Sendable {
             default: [.contains, .doesNotContain, .is, .isEmpty, .isNotEmpty]
             }
         case .rating: [.atLeast, .atMost, .equals]
-        case .flag, .fileType: [.is, .isNot]
+        case .flag, .fileType, .suggestion: [.is, .isNot]
         case .label: [.is, .isNot, .isEmpty, .isNotEmpty]
         case .date: [.inLastDays, .on, .before, .after]
         }
@@ -73,6 +75,7 @@ public enum SmartField: String, Codable, CaseIterable, Identifiable, Sendable {
         case .label: ColorLabel.red.rawValue
         case .fileType: "raw"
         case .date: "7"
+        case .suggestion: SmartSuggestion.reject.rawValue
         default: ""
         }
     }
@@ -114,6 +117,39 @@ public enum SmartOperator: String, Codable, CaseIterable, Sendable {
     }
 
     public var takesValue: Bool { self != .isEmpty && self != .isNotEmpty }
+}
+
+/// Values of the "Suggestion" rule (see `Recommender`).
+public enum SmartSuggestion: String, CaseIterable, Identifiable, Sendable {
+    /// Any suggestion (rejects and the frames to keep), any suggested reject (a burst frame that
+    /// isn't kept, or a soft photo), or one kind.
+    case any, reject, burst, soft, eyes, exposure, quality, best
+    public var id: String { rawValue }
+    public var displayName: String {
+        switch self {
+        case .any: "Any suggestion"
+        case .reject: "Reject"
+        case .burst: "Burst frame"
+        case .soft: "Soft or blurry"
+        case .eyes: "Eyes closed"
+        case .exposure: "Too dark or bright"
+        case .quality: "Weak or accidental"
+        case .best: "Keep"
+        }
+    }
+
+    func matches(_ suggestion: Suggestion?) -> Bool {
+        switch self {
+        case .any: suggestion != nil
+        case .reject: suggestion?.isReject == true
+        case .burst: suggestion == .burstReject
+        case .soft: suggestion == .soft || suggestion == .blurry
+        case .eyes: suggestion == .eyesClosed
+        case .exposure: suggestion == .tooDark || suggestion == .tooBright
+        case .quality: suggestion == .weak || suggestion == .accidental
+        case .best: suggestion == .bestOfBurst
+        }
+    }
 }
 
 /// File types offered by the "File type" rule.
@@ -210,15 +246,18 @@ public struct PhotoFacts: Sendable {
     public var importDate: Date?
     public var camera: String?
     public var lens: String?
+    /// The app's culling suggestion, if it analyzed the photo.
+    public var suggestion: Suggestion?
 
     public init(url: URL, tags: PhotoTags, captureDate: Date? = nil, importDate: Date? = nil,
-                camera: String? = nil, lens: String? = nil) {
+                camera: String? = nil, lens: String? = nil, suggestion: Suggestion? = nil) {
         self.url = url
         self.tags = tags
         self.captureDate = captureDate
         self.importDate = importDate
         self.camera = camera
         self.lens = lens
+        self.suggestion = suggestion
     }
 }
 
@@ -273,6 +312,9 @@ extension SmartRule {
             return op == .isNot ? type != value : type == value
         case .captureDate: return matchDate(photo.captureDate, now: now)
         case .importDate: return matchDate(photo.importDate, now: now)
+        case .suggestion:
+            let has = SmartSuggestion(rawValue: value)?.matches(photo.suggestion) ?? false
+            return op == .isNot ? !has : has
         }
     }
 

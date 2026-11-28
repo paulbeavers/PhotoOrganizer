@@ -20,6 +20,21 @@ database or catalog.
   moves it back. Point NX Studio, Photoshop or any other editor at `Picked/` and you only see the
   keepers. A RAW+JPEG pair moves together. Exports made in `Picked/` stay there; unpicking asks
   before moving them to the Trash. Collections and the Imports list follow the photos.
+- **Culling recommendations:** Recommend (toolbar) analyzes the days of the photos shown (always
+  whole days, so the result is the same wherever you press it) and opens the *Recommendations*
+  smart collection: the weaker frames of each burst (shots seconds apart of
+  the same scene) next to the frame to keep (the sharpest, or the one you already picked), and
+  photos much softer than a near-identical frame. Also blurry photos on their own (motion blur or
+  missed focus: little more detail at full size than at half size, whatever the scene), closed eyes (a burst never keeps a
+  closed-eyes frame, and face quality helps pick the keeper), photos where nothing at all is
+  bright or dark (a moon on a black sky is fine), frames macOS doesn't consider photographs
+  (documents, the ground) and very low image-quality scores (an empty sky after the bird left).
+  Works for any subject: sharpness is measured where the camera focused, or on the sharpest part
+  of the frame. Suggestions only, shown as a small badge ("Burst", "Soft", "Eyes closed", "Too
+  dark", "Weak", "Keep"…); nothing is flagged or moved, and a photo leaves the collection once
+  rejected. Also a smart-collection rule (Suggestion is Any / Reject / Burst frame / Soft / Eyes
+  closed / Too dark or bright / Weak or accidental / Keep). Analysis runs on the embedded
+  preview, on this Mac, and is cached locally.
 - **Keep the camera's names or rename** with a template (`{date:yyyyMMdd}_{n:4}`…); RAW+JPEG
   pairs keep matching names.
 - **RAW + JPEG, RAW only or JPEG only.**
